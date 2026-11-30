@@ -6,129 +6,38 @@
 const GOLD_DATA = {
     // 현재 금 시세 정보 (2024~2026 트렌드 반영)
     meta: {
-        goldUSD: 3662.0, // 온스당 USD
-        goldKRW_g: 158214, // g당 원화 가격
-        goldKRW_don: 593302, // 돈(3.75g)당 원화 가격
-        usdkrw: 1343.8,
-        dxy: 103.714,
-        us10y: 4.85,
-        us10yTips: 2.73,
-        updatedAt: "2026-11-27 17:10:13 KST (공식 원천 데이터 실시간 동기화)",
+        goldUSD: 3677.27, // 온스당 USD
+        goldKRW_g: 157750, // g당 원화 가격
+        goldKRW_don: 591562, // 돈(3.75g)당 원화 가격
+        usdkrw: 1334.3,
+        dxy: 104.169,
+        us10y: 4.94,
+        us10yTips: 2.79,
+        updatedAt: "2026-11-30 17:48:24 KST (FRED API + 미 재무부 공식 동기화)",
         // 최근 3개월 / 6개월 / 1년간 최고·최저 금값 및 레인지 통계
         ranges: {
             "3m": {
                         "high": 4558.5,
                         "low": 3425.2,
-                        "vsHigh": -19.7,
-                        "vsLow": 6.9,
-                        "pos": 20.9
+                        "vsHigh": -19.3,
+                        "vsLow": 7.4,
+                        "pos": 22.2
             },
             "6m": {
                         "high": 4755.0,
                         "low": 3425.2,
-                        "vsHigh": -23.0,
-                        "vsLow": 6.9,
-                        "pos": 17.8
+                        "vsHigh": -22.7,
+                        "vsLow": 7.4,
+                        "pos": 19.0
             },
             "1y": {
                         "high": 5586.2,
                         "low": 3425.2,
-                        "vsHigh": -34.4,
-                        "vsLow": 6.9,
-                        "pos": 11.0
+                        "vsHigh": -34.2,
+                        "vsLow": 7.4,
+                        "pos": 11.7
             }
-}
-    },
-
-    // 8대 카테고리 정의 및 지표 항목
-    categories: {
-        realRate: {
-            id: "realRate",
-            name: "1. 실질 금리",
-            importance: "최우선 (가장 중요 ★★★★★)",
-            defaultWeight: 30, // 30%
-            description: "금은 이자를 주지 않는 자산이므로, 실질금리(명목금리 - 인플레이션)가 낮아질수록 금의 보유 매력(기회비용)이 급상승합니다.",
-            coreLogic: "미국 10년물 TIPS 금리와 금 가격은 역사적으로 -0.82 수준의 매우 강력한 역의 상관관계를 가집니다.",
-            indicators: [
-                {
-                    id: "us10y_tips",
-                    name: "미국 10년물 TIPS 금리 (실질금리)",
-                    code: "DFII10 (FRED)",
-                    currentValue: 2.73,
-                    unit: "%",
-                    prevValue: 2.15,
-                    change: -0.10,
-                    trend: "down",
-                    impact: "neutral",
-                    score: -2,
-                    explanation: "10년물 TIPS 실질금리는 2.05% 수준으로 2.0% 기준선 부근에 위치하여 단기적으로 중립적 흐름을 보이고 있습니다. 2.0%를 확실하게 밑돌아야 금에 강한 랠리 탄력이 붙습니다.",
-                    goldCorrelation: "역상관 (-0.85)",
-                    benchmark: "2.0% 이상이면 부담, 1.5% 미만이면 강한 랠리",
-                    autoFetch: true,
-                    asOfDate: "2026-11-25",
-                    sourceUrl: "https://fred.stlouisfed.org/series/DFII10"
-                },
-                {
-                    id: "us10y_nominal",
-                    name: "미국 10년물 국채 금리 (명목금리)",
-                    code: "DGS10 (FRED)",
-                    currentValue: 4.85,
-                    unit: "%",
-                    prevValue: 4.48,
-                    change: -0.10,
-                    trend: "down",
-                    impact: "bullish",
-                    score: +1,
-                    explanation: "명목 금리 하락은 채권 대비 금의 기회비용을 낮춰줍니다. 연준의 완화적 기조로 장기금리 상단이 제한되고 있습니다.",
-                    goldCorrelation: "역상관 (-0.60)",
-                    benchmark: "4.5% 이상 저항, 4.0% 이하 급등",
-                    autoFetch: true,
-                    asOfDate: "2026-11-25",
-                    sourceUrl: "https://fred.stlouisfed.org/series/DGS10"
-                },
-                {
-                    id: "bei_10y",
-                    name: "10년 기대인플레이션율 (BEI)",
-                    code: "T10YIE (FRED)",
-                    currentValue: 2.12,
-                    unit: "%",
-                    prevValue: 2.33,
-                    change: +0.17,
-                    trend: "up",
-                    impact: "bullish",
-                    score: +1,
-                    explanation: "명목 10년물에서 10년 TIPS를 뺀 값(BEI)으로, 시장의 장기 인플레 기대를 뜻합니다. BEI가 오르면 실질금리를 갉아먹어 금에 우호적입니다.",
-                    goldCorrelation: "정상관 (+0.55)",
-                    benchmark: "2.3% 이상 유지 시 실물 인플레 헷지 수요 지속",
-                    autoFetch: true,
-                    asOfDate: "2026-11-25",
-                    sourceUrl: "https://fred.stlouisfed.org/series/T10YIE"
-                },
-                {
-                    id: "fed_funds_rate",
-                    name: "연준 기준금리 (FEDFUNDS 실효금리)",
-                    code: "FEDFUNDS (FRED)",
-                    currentValue: 4.75,
-                    unit: "%",
-                    prevValue: 5.00,
-                    change: -0.25,
-                    trend: "down",
-                    impact: "bullish",
-                    score: +2,
-                    explanation: "연방준비제도(Fed) 실효 연방기금금리입니다. 금리 인하 사이클에 진입하면 글로벌 유동성과 금 투자 심리를 강력하게 지지합니다.",
-                    goldCorrelation: "역상관 (-0.75)",
-                    benchmark: "금리 인하 사이클 = 금 가격 장기 강세장 전형적 패턴",
-                    autoFetch: true,
-                    asOfDate: "2026-11-24",
-                    sourceUrl: "https://fred.stlouisfed.org/series/FEDFUNDS"
-                }
-            ],
-            history: {
-                labels: ["24.01", "24.03", "24.06", "24.09", "24.11", "25.02", "25.06", "25.10", "26.03", "26.07", "26.11"],
-                tips: [2.25, 2.18, 2.22, 1.95, 2.05, 1.98, 1.90, 1.85, 1.92, 1.85, 1.88],
-                gold: [2050, 2160, 2330, 2580, 2680, 2720, 2780, 2850, 2790, 2880, 2920]
-            }
-        },
+},
 
         dollar: {
             id: "dollar",
@@ -142,25 +51,25 @@ const GOLD_DATA = {
                     id: "dxy",
                     name: "무역가중 달러지수 (DXY 대용, DTWEXBGS)",
                     code: "DTWEXBGS (FRED)",
-                    currentValue: 103.714,
+                    currentValue: 104.169,
                     unit: "pt",
                     prevValue: 105.8,
                     change: -1.7,
                     trend: "down",
                     impact: "bullish",
-                    score: +1,
+                    score: 0,
                     explanation: "FRED의 무역가중 달러지수(DTWEXBGS)를 DXY 대용으로 사용합니다. 달러 강세 완화는 비달러권 금 구매력을 높여 금에 우호적입니다.",
                     goldCorrelation: "역상관 (-0.70)",
                     benchmark: "지수 상승(달러 강세) 시 금에 단기 저항, 하락(달러 약세) 시 금 강세",
                     autoFetch: true,
-                    asOfDate: "2026-11-27",
+                    asOfDate: "2026-11-30",
                     sourceUrl: "https://fred.stlouisfed.org/series/DTWEXBGS"
                 },
                 {
                     id: "usdkrw",
                     name: "원/달러 환율 (USD/KRW)",
                     code: "USDKRW (open.er-api.com)",
-                    currentValue: 1343.8,
+                    currentValue: 1334.3,
                     unit: "원",
                     prevValue: 1375.0,
                     change: +17.5,
@@ -171,7 +80,7 @@ const GOLD_DATA = {
                     goldCorrelation: "국내 금값 기준 강력한 정(+)의 영향",
                     benchmark: "1,350원 이상 유지 시 국내 금 투자자 환율 수혜 지속",
                     autoFetch: true,
-                    asOfDate: "2026-11-27",
+                    asOfDate: "2026-11-30",
                     sourceUrl: "https://open.er-api.com"
                 }
             ],
@@ -214,7 +123,7 @@ const GOLD_DATA = {
                     id: "etf_holdings",
                     name: "주요 금 ETF 보유량 (GLD+IAU+GLDM)",
                     code: "Yahoo Finance (GLD/IAU/GLDM 발행주수)",
-                    currentValue: 1606,
+                    currentValue: 1600,
                     unit: "톤",
                     prevValue: 3120,
                     change: +140,
@@ -225,7 +134,7 @@ const GOLD_DATA = {
                     goldCorrelation: "정상관 (+0.75)",
                     benchmark: "월간 순유입 전환 시 시세 탄력 극대화",
                     autoFetch: true,
-                    asOfDate: "2026-11-27",
+                    asOfDate: "2026-11-30",
                     sourceUrl: "https://finance.yahoo.com/quote/GLD"
                 },
                 {
@@ -344,7 +253,7 @@ const GOLD_DATA = {
                     id: "cpi",
                     name: "미국 소비자물가지수 (CPI YoY)",
                     code: "CPIAUCSL (FRED) → YoY% 자동 계산",
-                    currentValue: 2.7,
+                    currentValue: 4.1,
                     unit: "%",
                     prevValue: 2.6,
                     change: +0.1,
@@ -355,14 +264,14 @@ const GOLD_DATA = {
                     goldCorrelation: "정상관 (+0.45)",
                     benchmark: "2.5% 이상 지속 시 화폐 가치 하락 방어 수요 견고",
                     autoFetch: true,
-                    asOfDate: "2026-11",
+                    asOfDate: "2026-10-01",
                     sourceUrl: "https://fred.stlouisfed.org/series/CPIAUCSL"
                 },
                 {
                     id: "core_pce",
                     name: "미국 근원 PCE 물가지수 (Core PCE YoY)",
                     code: "PCEPILFE (FRED) → YoY% 자동 계산",
-                    currentValue: 2.8,
+                    currentValue: 3.3,
                     unit: "%",
                     prevValue: 2.7,
                     change: +0.1,
@@ -373,14 +282,14 @@ const GOLD_DATA = {
                     goldCorrelation: "정상관 (+0.40)",
                     benchmark: "2.0% 목표 대비 괴리가 클수록 금에 우호적",
                     autoFetch: true,
-                    asOfDate: "2026-11",
+                    asOfDate: "2026-10-01",
                     sourceUrl: "https://fred.stlouisfed.org/series/PCEPILFE"
                 },
                 {
                     id: "ppi",
                     name: "생산자물가지수 (PPI YoY)",
                     code: "PPIACO (FRED) → YoY% 자동 계산",
-                    currentValue: 2.4,
+                    currentValue: 12.8,
                     unit: "%",
                     prevValue: 1.9,
                     change: +0.5,
@@ -391,7 +300,7 @@ const GOLD_DATA = {
                     goldCorrelation: "정상관 (+0.35)",
                     benchmark: "PPI 급등은 원자재 및 금 랠리의 선행 신호",
                     autoFetch: true,
-                    asOfDate: "2026-11",
+                    asOfDate: "2026-10-01",
                     sourceUrl: "https://fred.stlouisfed.org/series/PPIACO"
                 }
             ],
@@ -414,7 +323,7 @@ const GOLD_DATA = {
                     id: "nfp_unemployment",
                     name: "비농업 고용(NFP) 및 실업률",
                     code: "PAYEMS / UNRATE (FRED)",
-                    currentValue: "실업률 4.1% / NFP 14만",
+                    currentValue: "실업률 4.1% / NFP +16만",
                     unit: "% / 건",
                     prevValue: "실업률 4.1% / NFP 16만",
                     change: -2.0,
@@ -426,14 +335,14 @@ const GOLD_DATA = {
                     benchmark: "실업률 4.0% 상회 지속 시 침체 방어용 금리 인하 촉진",
                     autoFetch: true,
                     fetchNote: "BLS 공식 발표 시 FRED API로 월간 자동 갱신",
-                    asOfDate: "2026-11",
+                    asOfDate: "2026-10-01",
                     sourceUrl: "https://fred.stlouisfed.org/series/UNRATE"
                 },
                 {
                     id: "yield_curve_10y2y",
                     name: "장단기 금리차 (10Y - 2Y 국채 스프레드)",
                     code: "T10Y2Y (FRED)",
-                    currentValue: 0.24,
+                    currentValue: 0.25,
                     unit: "%p",
                     prevValue: -0.05,
                     change: +0.20,
@@ -444,14 +353,14 @@ const GOLD_DATA = {
                     goldCorrelation: "스프레드 정상화 후 경기 둔화기 금 급등 패턴",
                     benchmark: "역전 해소 후 가파른 스티프닝은 경기 침체 카운트다운",
                     autoFetch: true,
-                    asOfDate: "2026-11-25",
+                    asOfDate: "2026-11-27",
                     sourceUrl: "https://fred.stlouisfed.org/series/T10Y2Y"
                 },
                 {
                     id: "yield_curve_10y3m",
                     name: "장단기 금리차 (10Y - 3M 스프레드)",
                     code: "T10Y3M (FRED)",
-                    currentValue: 0.51,
+                    currentValue: 0.59,
                     unit: "%p",
                     prevValue: -0.55,
                     change: +0.37,
@@ -462,7 +371,7 @@ const GOLD_DATA = {
                     goldCorrelation: "역전 해소 국면 안전자산 수요 고조",
                     benchmark: "완전한 플러스 전환 시 침체 리스크 정점 도달",
                     autoFetch: true,
-                    asOfDate: "2026-11-25",
+                    asOfDate: "2026-11-27",
                     sourceUrl: "https://fred.stlouisfed.org/series/T10Y3M"
                 },
                 {
@@ -505,18 +414,18 @@ const GOLD_DATA = {
                     id: "vix",
                     name: "CBOE VIX 지수 (월가 공포지수)",
                     code: "VIXCLS (FRED / CBOE)",
-                    currentValue: 26.8,
+                    currentValue: 23.3,
                     unit: "pt",
                     prevValue: 18.2,
                     change: -2.4,
                     trend: "down",
                     impact: "neutral",
-                    score: +2,
+                    score: +1,
                     explanation: "현재 VIX는 15~16 수준으로 주식시장의 단기 패닉은 진정된 상태입니다. VIX가 20~25를 돌파하며 금융 불안이 고조될 때 금 수요가 급증합니다.",
                     goldCorrelation: "시장 위기 시 강력한 정(+)의 반응",
                     benchmark: "20 이상 시 위기 고조 매수 신호, 15 미만 평온",
                     autoFetch: true,
-                    asOfDate: "2026-11-27",
+                    asOfDate: "2026-11-30",
                     sourceUrl: "https://fred.stlouisfed.org/series/VIXCLS"
                 },
                 {
@@ -579,7 +488,7 @@ const GOLD_DATA = {
                     id: "gold_silver_ratio",
                     name: "금/은 비율 (Gold-Silver Ratio)",
                     code: "XAU/XAG Ratio (실시간 자동 계산)",
-                    currentValue: 83.4,
+                    currentValue: 83.1,
                     unit: "배",
                     prevValue: 86.2,
                     change: -1.7,
@@ -590,14 +499,14 @@ const GOLD_DATA = {
                     goldCorrelation: "경기 침체기 상승, 경기 확장기 하락",
                     benchmark: "80 이상: 안전자산 프리미엄 극대화 / 60 이하: 금 저평가",
                     autoFetch: true,
-                    asOfDate: "2026-11-27",
+                    asOfDate: "2026-11-30",
                     sourceUrl: "https://api.gold-api.com"
                 },
                 {
                     id: "gold_copper_ratio",
                     name: "금/구리 비율 (Gold-Copper Ratio)",
                     code: "Gold / Doctor Copper (HG=F 선물)",
-                    currentValue: 643.8,
+                    currentValue: 654.0,
                     unit: "배",
                     prevValue: 610,
                     change: +15,
@@ -608,14 +517,14 @@ const GOLD_DATA = {
                     goldCorrelation: "경기 둔화기 급등",
                     benchmark: "비율 상승 = 채권 금리 하락 및 금 강세장과 동행",
                     autoFetch: true,
-                    asOfDate: "2026-11-27",
+                    asOfDate: "2026-11-30",
                     sourceUrl: "https://finance.yahoo.com/quote/HG=F"
                 },
                 {
                     id: "gold_sp500_ratio",
                     name: "금 대비 S&P 500 비율 (Gold / S&P 500)",
                     code: "Gold / SPX (^GSPC 자동 계산)",
-                    currentValue: 0.5098,
+                    currentValue: 0.5039,
                     unit: "배",
                     prevValue: 0.43,
                     change: +0.02,
@@ -626,14 +535,14 @@ const GOLD_DATA = {
                     goldCorrelation: "자산 간 자금 로테이션",
                     benchmark: "0.8 이상 버블 경계, 0.5 미만 균형",
                     autoFetch: true,
-                    asOfDate: "2026-11-27",
+                    asOfDate: "2026-11-30",
                     sourceUrl: "https://finance.yahoo.com/quote/%5EGSPC"
                 },
                 {
                     id: "gold_m2_ratio",
                     name: "미국 M2 통화량 대비 금 가격",
                     code: "Gold Price / M2SL (FRED)",
-                    currentValue: "0.127",
+                    currentValue: "156.2615",
                     unit: "비율",
                     prevValue: "0.122",
                     change: +0.005,
@@ -644,7 +553,7 @@ const GOLD_DATA = {
                     goldCorrelation: "장기 비례 관계",
                     benchmark: "통화량 증가 = 금의 장기적 우상향 뒷받침",
                     autoFetch: true,
-                    asOfDate: "2026-11",
+                    asOfDate: "2026-11-30",
                     sourceUrl: "https://fred.stlouisfed.org/series/M2SL"
                 }
             ],
