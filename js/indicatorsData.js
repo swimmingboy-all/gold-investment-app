@@ -6,188 +6,38 @@
 const GOLD_DATA = {
     // 현재 금 시세 정보 (2024~2026 트렌드 반영)
     meta: {
-        goldUSD: 3600.51, // 온스당 USD
-        goldKRW_g: 153682, // g당 원화 가격
-        goldKRW_don: 576308, // 돈(3.75g)당 원화 가격
-        usdkrw: 1327.6,
-        dxy: 104.639,
+        goldUSD: 3660.87, // 온스당 USD
+        goldKRW_g: 156211, // g당 원화 가격
+        goldKRW_don: 585791, // 돈(3.75g)당 원화 가격
+        usdkrw: 1327.2,
+        dxy: 104.847,
         us10y: 4.93,
         us10yTips: 2.78,
-        updatedAt: "2026-12-02 01:22:34 KST (FRED API + 미 재무부 공식 동기화)",
+        updatedAt: "2026-12-03 06:49:37 KST (FRED API + 미 재무부 공식 동기화)",
         // 최근 3개월 / 6개월 / 1년간 최고·최저 금값 및 레인지 통계
         ranges: {
             "3m": {
                         "high": 4558.5,
                         "low": 3425.2,
-                        "vsHigh": -21.0,
-                        "vsLow": 5.1,
-                        "pos": 15.5
+                        "vsHigh": -19.7,
+                        "vsLow": 6.9,
+                        "pos": 20.8
             },
             "6m": {
                         "high": 4755.0,
                         "low": 3425.2,
-                        "vsHigh": -24.3,
-                        "vsLow": 5.1,
-                        "pos": 13.2
+                        "vsHigh": -23.0,
+                        "vsLow": 6.9,
+                        "pos": 17.7
             },
             "1y": {
                         "high": 5586.2,
                         "low": 3425.2,
-                        "vsHigh": -35.5,
-                        "vsLow": 5.1,
-                        "pos": 8.1
+                        "vsHigh": -34.5,
+                        "vsLow": 6.9,
+                        "pos": 10.9
             }
 },
-
-        supplyDemand: {
-            id: "supplyDemand",
-            name: "6. 수급 지표 (금 시장 고유)",
-            importance: "핵심 구조적 동력 (★★★★)",
-            defaultWeight: 20, // 20%
-            description: "금의 구조적 강세장을 이끄는 진짜 힘은 전 세계 중앙은행의 역사적 순매입과 기관/개인 ETF 자금 유입, 아시아 실물 수요입니다.",
-            coreLogic: "중앙은행의 탈달러 외환보유액 다변화(연 1,000톤 이상 매입)는 금의 강력한 하방 지지선이자 구조적 상승 동력입니다.",
-            indicators: [
-                {
-                    id: "central_bank_net_buys",
-                    name: "중앙은행 금 순매입량 (WGC 분기)",
-                    code: "WGC Demand Trends",
-                    currentValue: 290,
-                    unit: "톤/분기",
-                    prevValue: 245,
-                    change: +45,
-                    trend: "up",
-                    impact: "bullish",
-                    score: +2,
-                    explanation: "중국 인민은행(PBoC), 인도 중앙은행(RBI), 폴란드, 튀르키예 등 신흥국 중앙은행들이 탈달러화 및 금융제재 리스크 방어를 위해 역사적 수준의 매입을 지속 중입니다.",
-                    goldCorrelation: "강력한 구조적 정상관 (+0.80)",
-                    benchmark: "분기당 200톤 이상이면 매우 강한 매수 지지",
-                    autoFetch: false,
-                    manualUpdate: true,
-                    fetchNote: "WGC 분기보고서 공식 무료 API 없음 → WGC 사이트에서 분기별 수동 갱신",
-                    asOfDate: "2026-Q3",
-                    sourceUrl: "https://www.gold.org/goldhub/data/gold-demand-statistics"
-                },
-                {
-                    id: "etf_holdings",
-                    name: "주요 금 ETF 보유량 (GLD+IAU+GLDM)",
-                    code: "Yahoo Finance (GLD/IAU/GLDM 발행주수)",
-                    currentValue: 1634,
-                    unit: "톤",
-                    prevValue: 3120,
-                    change: +140,
-                    trend: "up",
-                    impact: "bullish",
-                    score: +2,
-                    explanation: "SPDR GLD·iShares IAU·SPDR GLDM 세 ETF의 발행주수를 Yahoo Finance API에서 실시간 수집, 보유 금 톤수로 환산합니다. 금리 인하 기조로 기관 자금이 금 ETF로 유입 중입니다.",
-                    goldCorrelation: "정상관 (+0.75)",
-                    benchmark: "월간 순유입 전환 시 시세 탄력 극대화",
-                    autoFetch: true,
-                    asOfDate: "2026-12-02",
-                    sourceUrl: "https://finance.yahoo.com/quote/GLD"
-                },
-                {
-                    id: "comex_cot",
-                    name: "COMEX 선물 투기적 순매수 (CFTC COT)",
-                    code: "CFTC COT Legacy Futures-Only (088691)",
-                    currentValue: 157349,
-                    unit: "계약",
-                    prevValue: 268000,
-                    change: -23000,
-                    trend: "down",
-                    impact: "neutral",
-                    score: +1,
-                    explanation: "CFTC가 매주 금요일 공개하는 COT 보고서에서 비상업적(투기) 순포지션(롱-숏)을 직접 파싱합니다. 역사적 고점(30만 계약) 부근에서 숨고르기를 보여 단기 과열 리스크가 해소 중입니다.",
-                    goldCorrelation: "단기 모멘텀 지표 (과열 시 역발상 매도 신호)",
-                    benchmark: "28만 계약 이상 단기 과열 경계, 15만 이하 반등 매수 기회",
-                    autoFetch: true,
-                    asOfDate: "November 24, 2026",
-                    sourceUrl: "https://www.cftc.gov/MarketReports/CommitmentsofTraders/index.htm"
-                },
-                {
-                    id: "china_demand",
-                    name: "중국 실물 수요 (SGE 인출량 & 홍콩 수출입)",
-                    code: "SGE Gold Deliveries / CGA",
-                    currentValue: 145,
-                    unit: "톤/월",
-                    prevValue: 132,
-                    change: +13,
-                    trend: "up",
-                    impact: "bullish",
-                    score: +1,
-                    explanation: "중국 부동산 및 주식시장 부진으로 인해 중국 가계와 젊은 층의 금괴·금콩(Gold Beans) 실물 수요가 폭발적이며, 상하이 금거래소 프리미엄이 유지되고 있습니다.",
-                    goldCorrelation: "정상관 (+0.60)",
-                    benchmark: "월 120톤 이상 인출 시 강력한 아시아 실물 바닥 형성",
-                    autoFetch: false,
-                    manualUpdate: true,
-                    fetchNote: "SGE(중국)·홍콩세관 공식 무료 API 없음 → WGC Gold Demand Trends 보고서에서 월별 수동 갱신",
-                    asOfDate: "2026-10",
-                    sourceUrl: "https://www.sge.com.cn/sjzx/mrgold"
-                },
-                {
-                    id: "india_demand",
-                    name: "인도 수입 통계 & 로컬 프리미엄",
-                    code: "DGCI&S / 현지 프리미엄",
-                    currentValue: "+$2.5",
-                    unit: "$/oz 프리미엄",
-                    prevValue: "-$4.0",
-                    change: +6.5,
-                    trend: "up",
-                    impact: "bullish",
-                    score: +1,
-                    explanation: "인도 정부의 금 수입 관세 인하(15%→6%) 조치 이후 축제(디왈리) 및 결혼 시즌을 맞아 현지 거래 가격이 디스카운트에서 프리미엄으로 돌아섰습니다.",
-                    goldCorrelation: "정상관 (+0.50)",
-                    benchmark: "국제 시세 대비 프리미엄(할증) 전환 시 인도 수요 강세",
-                    autoFetch: false,
-                    manualUpdate: true,
-                    fetchNote: "DGCI&S·WGC 인도 수요 데이터 공식 무료 API 없음 → WGC Gold Demand Trends에서 분기별 수동 갱신",
-                    asOfDate: "2026-Q3",
-                    sourceUrl: "https://www.gold.org/goldhub/research/gold-demands-trends"
-                },
-                {
-                    id: "coin_bar_usmint",
-                    name: "미국 조폐국(US Mint) 금화 판매량",
-                    code: "US Mint American Eagle Sales (HTML 파싱)",
-                    currentValue: 48000,
-                    unit: "온스/월",
-                    prevValue: 42000,
-                    change: +6000,
-                    trend: "up",
-                    impact: "bullish",
-                    score: +1,
-                    explanation: "미국 조폐국 사이트의 아메리칸 이글 1oz 금화 월간 판매량을 HTML 테이블에서 자동 파싱합니다. 리테일 투자자의 실물 금 수요 강도를 측정합니다.",
-                    goldCorrelation: "정상관 (+0.45)",
-                    benchmark: "월 5만 온스 상회 시 강력한 개인 안전자산 수요",
-                    autoFetch: true,
-                    asOfDate: "2026-11",
-                    sourceUrl: "https://www.usmint.gov/about/production-sales-figures/american-eagles"
-                },
-                {
-                    id: "lbma_comex_stocks",
-                    name: "LBMA 보관량 & COMEX 창고 재고",
-                    code: "LBMA Vaults / COMEX Registered Stocks",
-                    currentValue: 8420,
-                    unit: "톤 (LBMA)",
-                    prevValue: 8550,
-                    change: -130,
-                    trend: "down",
-                    impact: "bullish",
-                    score: +1,
-                    explanation: "런던 금고 및 뉴욕 COMEX 창고의 실물 가용 재고가 아시아(중국/인도/중동)로의 지속적인 실물 인도로 인해 타이트해지고 있습니다.",
-                    goldCorrelation: "역상관 (재고 감소 시 실물 프리미엄 상승)",
-                    benchmark: "서구 재고 감소 = 동양으로의 실물 이전 가속",
-                    autoFetch: false,
-                    manualUpdate: true,
-                    fetchNote: "LBMA 분기 보고서(PDF)·CME COMEX 일일 창고 보고서 → 분기별 수동 갱신. CME 유료 API 필요.",
-                    asOfDate: "2026-11-22",
-                    sourceUrl: "https://www.lbma.org.uk/prices-and-data/lbma-vaults"
-                }
-            ],
-            history: {
-                labels: ["2022", "2023", "2024", "2025 (추정)", "2026 (전망)"],
-                centralBanks: [1082, 1037, 1060, 1120, 1150], // 연간 톤수
-                etfFlows: [-110, -244, +35, +180, +220]
-            }
-        },
 
         inflation: {
             id: "inflation",
@@ -362,7 +212,7 @@ const GOLD_DATA = {
                     id: "vix",
                     name: "CBOE VIX 지수 (월가 공포지수)",
                     code: "VIXCLS (FRED / CBOE)",
-                    currentValue: 19.63,
+                    currentValue: 18.38,
                     unit: "pt",
                     prevValue: 18.2,
                     change: -2.4,
@@ -373,7 +223,7 @@ const GOLD_DATA = {
                     goldCorrelation: "시장 위기 시 강력한 정(+)의 반응",
                     benchmark: "20 이상 시 위기 고조 매수 신호, 15 미만 평온",
                     autoFetch: true,
-                    asOfDate: "2026-12-02",
+                    asOfDate: "2026-12-03",
                     sourceUrl: "https://fred.stlouisfed.org/series/VIXCLS"
                 },
                 {
@@ -436,7 +286,7 @@ const GOLD_DATA = {
                     id: "gold_silver_ratio",
                     name: "금/은 비율 (Gold-Silver Ratio)",
                     code: "XAU/XAG Ratio (실시간 자동 계산)",
-                    currentValue: 83.3,
+                    currentValue: 82.2,
                     unit: "배",
                     prevValue: 86.2,
                     change: -1.7,
@@ -447,14 +297,14 @@ const GOLD_DATA = {
                     goldCorrelation: "경기 침체기 상승, 경기 확장기 하락",
                     benchmark: "80 이상: 안전자산 프리미엄 극대화 / 60 이하: 금 저평가",
                     autoFetch: true,
-                    asOfDate: "2026-12-02",
+                    asOfDate: "2026-12-03",
                     sourceUrl: "https://api.gold-api.com"
                 },
                 {
                     id: "gold_copper_ratio",
                     name: "금/구리 비율 (Gold-Copper Ratio)",
                     code: "Gold / Doctor Copper (HG=F 선물)",
-                    currentValue: 643.2,
+                    currentValue: 646.8,
                     unit: "배",
                     prevValue: 610,
                     change: +15,
@@ -465,14 +315,14 @@ const GOLD_DATA = {
                     goldCorrelation: "경기 둔화기 급등",
                     benchmark: "비율 상승 = 채권 금리 하락 및 금 강세장과 동행",
                     autoFetch: true,
-                    asOfDate: "2026-12-02",
+                    asOfDate: "2026-12-03",
                     sourceUrl: "https://finance.yahoo.com/quote/HG=F"
                 },
                 {
                     id: "gold_sp500_ratio",
                     name: "금 대비 S&P 500 비율 (Gold / S&P 500)",
                     code: "Gold / SPX (^GSPC 자동 계산)",
-                    currentValue: 0.487,
+                    currentValue: 0.4946,
                     unit: "배",
                     prevValue: 0.43,
                     change: +0.02,
@@ -483,14 +333,14 @@ const GOLD_DATA = {
                     goldCorrelation: "자산 간 자금 로테이션",
                     benchmark: "0.8 이상 버블 경계, 0.5 미만 균형",
                     autoFetch: true,
-                    asOfDate: "2026-12-02",
+                    asOfDate: "2026-12-03",
                     sourceUrl: "https://finance.yahoo.com/quote/%5EGSPC"
                 },
                 {
                     id: "gold_m2_ratio",
                     name: "미국 M2 통화량 대비 금 가격",
                     code: "Gold Price / M2SL (FRED)",
-                    currentValue: "152.9996",
+                    currentValue: "155.5646",
                     unit: "비율",
                     prevValue: "0.122",
                     change: +0.005,
@@ -501,7 +351,7 @@ const GOLD_DATA = {
                     goldCorrelation: "장기 비례 관계",
                     benchmark: "통화량 증가 = 금의 장기적 우상향 뒷받침",
                     autoFetch: true,
-                    asOfDate: "2026-12-02",
+                    asOfDate: "2026-12-03",
                     sourceUrl: "https://fred.stlouisfed.org/series/M2SL"
                 }
             ],
