@@ -6,129 +6,38 @@
 const GOLD_DATA = {
     // 현재 금 시세 정보 (2024~2026 트렌드 반영)
     meta: {
-        goldUSD: 3735.69, // 온스당 USD
-        goldKRW_g: 158503, // g당 원화 가격
-        goldKRW_don: 594386, // 돈(3.75g)당 원화 가격
-        usdkrw: 1319.7,
-        dxy: 105.157,
-        us10y: 4.93,
-        us10yTips: 2.78,
-        updatedAt: "2026-12-04 10:18:19 KST (FRED API + 미 재무부 공식 동기화)",
+        goldUSD: 3789.58, // 온스당 USD
+        goldKRW_g: 160534, // g당 원화 가격
+        goldKRW_don: 602002, // 돈(3.75g)당 원화 가격
+        usdkrw: 1317.6,
+        dxy: 104.778,
+        us10y: 5.08,
+        us10yTips: 2.95,
+        updatedAt: "2026-12-07 17:43:07 KST (FRED API + 미 재무부 공식 동기화)",
         // 최근 3개월 / 6개월 / 1년간 최고·최저 금값 및 레인지 통계
         ranges: {
             "3m": {
-                        "high": 4488.8,
+                        "high": 4479.9,
                         "low": 3425.2,
-                        "vsHigh": -16.8,
-                        "vsLow": 9.1,
-                        "pos": 29.2
+                        "vsHigh": -15.4,
+                        "vsLow": 10.6,
+                        "pos": 34.5
             },
             "6m": {
                         "high": 4755.0,
                         "low": 3425.2,
-                        "vsHigh": -21.4,
-                        "vsLow": 9.1,
-                        "pos": 23.3
+                        "vsHigh": -20.3,
+                        "vsLow": 10.6,
+                        "pos": 27.4
             },
             "1y": {
                         "high": 5586.2,
                         "low": 3425.2,
-                        "vsHigh": -33.1,
-                        "vsLow": 9.1,
-                        "pos": 14.4
+                        "vsHigh": -32.2,
+                        "vsLow": 10.6,
+                        "pos": 16.9
             }
 },
-
-        macroLabor: {
-            id: "macroLabor",
-            name: "4. 경기 & 고용 & 금리차",
-            importance: "경기 국면 판단 지표 (★★★)",
-            defaultWeight: 10, // 10%
-            description: "고용 둔화와 경기 침체 징후는 중앙은행의 금리 인하를 강제하며, 안전자산 선호 심리를 증폭시킵니다.",
-            coreLogic: "장단기 금리차(10Y-2Y, 10Y-3M) 역전 후 정상화(Steepening) 국면에서 역사적으로 경기 침체와 금의 폭발적 랠리가 발생했습니다.",
-            indicators: [
-                {
-                    id: "nfp_unemployment",
-                    name: "비농업 고용(NFP) 및 실업률",
-                    code: "PAYEMS / UNRATE (FRED)",
-                    currentValue: "실업률 4.1% / NFP +16만",
-                    unit: "% / 건",
-                    prevValue: "실업률 4.1% / NFP 16만",
-                    change: -2.0,
-                    trend: "down",
-                    impact: "bullish",
-                    score: +1,
-                    explanation: "미국 노동시장의 과열이 진정되고 고용 증가세가 둔화됨에 따라 연준의 연속 금리 인하 명분이 강화되고 있습니다.",
-                    goldCorrelation: "경기 둔화 시 금에 우호적",
-                    benchmark: "실업률 4.0% 상회 지속 시 침체 방어용 금리 인하 촉진",
-                    autoFetch: true,
-                    fetchNote: "BLS 공식 발표 시 FRED API로 월간 자동 갱신",
-                    asOfDate: "2026-10-01",
-                    sourceUrl: "https://fred.stlouisfed.org/series/UNRATE"
-                },
-                {
-                    id: "yield_curve_10y2y",
-                    name: "장단기 금리차 (10Y - 2Y 국채 스프레드)",
-                    code: "T10Y2Y (FRED)",
-                    currentValue: 0.19,
-                    unit: "%p",
-                    prevValue: -0.05,
-                    change: +0.20,
-                    trend: "up",
-                    impact: "bullish",
-                    score: +2,
-                    explanation: "역대 최장 역전을 끝내고 '플러스(+)'로 돌아섰습니다(재역전 해소). 역사적으로 금리 역전 해소 직후 6~18개월 내에 경기 침체가 가시화되며 안전자산 랠리가 나타났습니다.",
-                    goldCorrelation: "스프레드 정상화 후 경기 둔화기 금 급등 패턴",
-                    benchmark: "역전 해소 후 가파른 스티프닝은 경기 침체 카운트다운",
-                    autoFetch: true,
-                    asOfDate: "2026-11-30",
-                    sourceUrl: "https://fred.stlouisfed.org/series/T10Y2Y"
-                },
-                {
-                    id: "yield_curve_10y3m",
-                    name: "장단기 금리차 (10Y - 3M 스프레드)",
-                    code: "T10Y3M (FRED)",
-                    currentValue: 0.61,
-                    unit: "%p",
-                    prevValue: -0.55,
-                    change: +0.37,
-                    trend: "up",
-                    impact: "bullish",
-                    score: +1,
-                    explanation: "뉴욕 연준 연구에서 침체 예측력이 10Y-2Y보다 우수하다고 평가받는 지표입니다. 여전히 마이너스권에서 정상화 진행 중입니다.",
-                    goldCorrelation: "역전 해소 국면 안전자산 수요 고조",
-                    benchmark: "완전한 플러스 전환 시 침체 리스크 정점 도달",
-                    autoFetch: true,
-                    asOfDate: "2026-11-30",
-                    sourceUrl: "https://fred.stlouisfed.org/series/T10Y3M"
-                },
-                {
-                    id: "ism_pmi",
-                    name: "ISM 제조업 & 서비스업 PMI",
-                    code: "ISM Manufacturing / Services",
-                    currentValue: "제조 48.5 / 서비스 52.1",
-                    unit: "pt",
-                    prevValue: "제조 47.2 / 서비스 53.5",
-                    change: +0.2,
-                    trend: "flat",
-                    impact: "neutral",
-                    score: 0,
-                    explanation: "제조업은 기준선(50) 아래에서 위축 국면이 지속되고 있으며 서비스업도 완만한 둔화세를 보여 연착륙과 경기 둔화 사이에서 균형을 이루고 있습니다.",
-                    goldCorrelation: "제조업 위축 지속 시 금리 인하 기대 유지",
-                    benchmark: "50 미만 위축 국면은 안전자산 선호",
-                    autoFetch: false,
-                    manualUpdate: true,
-                    fetchNote: "ISM 공급관리협회 월초 발표 후 업데이트",
-                    asOfDate: "2026-11",
-                    sourceUrl: "https://www.ismworld.org"
-                }
-            ],
-            history: {
-                labels: ["23.01", "23.07", "24.01", "24.07", "24.11", "25.03", "25.08", "26.01", "26.06", "26.11"],
-                spread10y2y: [-0.75, -0.98, -0.35, -0.15, +0.12, +0.25, +0.35, +0.22, +0.18, +0.15],
-                unemployment: [3.4, 3.5, 3.7, 4.3, 4.1, 4.2, 4.4, 4.3, 4.2, 4.1]
-            }
-        },
 
         riskSentiment: {
             id: "riskSentiment",
@@ -142,18 +51,18 @@ const GOLD_DATA = {
                     id: "vix",
                     name: "CBOE VIX 지수 (월가 공포지수)",
                     code: "VIXCLS (FRED / CBOE)",
-                    currentValue: 18.46,
+                    currentValue: 22.25,
                     unit: "pt",
                     prevValue: 18.2,
                     change: -2.4,
                     trend: "down",
                     impact: "neutral",
-                    score: 0,
+                    score: +1,
                     explanation: "현재 VIX는 15~16 수준으로 주식시장의 단기 패닉은 진정된 상태입니다. VIX가 20~25를 돌파하며 금융 불안이 고조될 때 금 수요가 급증합니다.",
                     goldCorrelation: "시장 위기 시 강력한 정(+)의 반응",
                     benchmark: "20 이상 시 위기 고조 매수 신호, 15 미만 평온",
                     autoFetch: true,
-                    asOfDate: "2026-12-04",
+                    asOfDate: "2026-12-07",
                     sourceUrl: "https://fred.stlouisfed.org/series/VIXCLS"
                 },
                 {
@@ -216,7 +125,7 @@ const GOLD_DATA = {
                     id: "gold_silver_ratio",
                     name: "금/은 비율 (Gold-Silver Ratio)",
                     code: "XAU/XAG Ratio (실시간 자동 계산)",
-                    currentValue: 81.6,
+                    currentValue: 82.1,
                     unit: "배",
                     prevValue: 86.2,
                     change: -1.7,
@@ -227,14 +136,14 @@ const GOLD_DATA = {
                     goldCorrelation: "경기 침체기 상승, 경기 확장기 하락",
                     benchmark: "80 이상: 안전자산 프리미엄 극대화 / 60 이하: 금 저평가",
                     autoFetch: true,
-                    asOfDate: "2026-12-04",
+                    asOfDate: "2026-12-07",
                     sourceUrl: "https://api.gold-api.com"
                 },
                 {
                     id: "gold_copper_ratio",
                     name: "금/구리 비율 (Gold-Copper Ratio)",
                     code: "Gold / Doctor Copper (HG=F 선물)",
-                    currentValue: 655.6,
+                    currentValue: 675.0,
                     unit: "배",
                     prevValue: 610,
                     change: +15,
@@ -245,14 +154,14 @@ const GOLD_DATA = {
                     goldCorrelation: "경기 둔화기 급등",
                     benchmark: "비율 상승 = 채권 금리 하락 및 금 강세장과 동행",
                     autoFetch: true,
-                    asOfDate: "2026-12-04",
+                    asOfDate: "2026-12-07",
                     sourceUrl: "https://finance.yahoo.com/quote/HG=F"
                 },
                 {
                     id: "gold_sp500_ratio",
                     name: "금 대비 S&P 500 비율 (Gold / S&P 500)",
                     code: "Gold / SPX (^GSPC 자동 계산)",
-                    currentValue: 0.5044,
+                    currentValue: 0.5193,
                     unit: "배",
                     prevValue: 0.43,
                     change: +0.02,
@@ -263,14 +172,14 @@ const GOLD_DATA = {
                     goldCorrelation: "자산 간 자금 로테이션",
                     benchmark: "0.8 이상 버블 경계, 0.5 미만 균형",
                     autoFetch: true,
-                    asOfDate: "2026-12-04",
+                    asOfDate: "2026-12-07",
                     sourceUrl: "https://finance.yahoo.com/quote/%5EGSPC"
                 },
                 {
                     id: "gold_m2_ratio",
                     name: "미국 M2 통화량 대비 금 가격",
                     code: "Gold Price / M2SL (FRED)",
-                    currentValue: "158.744",
+                    currentValue: "161.034",
                     unit: "비율",
                     prevValue: "0.122",
                     change: +0.005,
@@ -281,7 +190,7 @@ const GOLD_DATA = {
                     goldCorrelation: "장기 비례 관계",
                     benchmark: "통화량 증가 = 금의 장기적 우상향 뒷받침",
                     autoFetch: true,
-                    asOfDate: "2026-12-04",
+                    asOfDate: "2026-12-07",
                     sourceUrl: "https://fred.stlouisfed.org/series/M2SL"
                 }
             ],
