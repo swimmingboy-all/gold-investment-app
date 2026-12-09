@@ -6,126 +6,38 @@
 const GOLD_DATA = {
     // 현재 금 시세 정보 (2024~2026 트렌드 반영)
     meta: {
-        goldUSD: 3781.22, // 온스당 USD
-        goldKRW_g: 159596, // g당 원화 가격
-        goldKRW_don: 598485, // 돈(3.75g)당 원화 가격
-        usdkrw: 1312.8,
-        dxy: 104.802,
+        goldUSD: 3774.45, // 온스당 USD
+        goldKRW_g: 160050, // g당 원화 가격
+        goldKRW_don: 600188, // 돈(3.75g)당 원화 가격
+        usdkrw: 1318.9,
+        dxy: 104.792,
         us10y: 5.01,
-        us10yTips: 2.89,
-        updatedAt: "2026-12-08 20:04:57 KST (FRED API + 미 재무부 공식 동기화)",
+        us10yTips: 2.88,
+        updatedAt: "2026-12-09 20:48:01 KST (FRED API + 미 재무부 공식 동기화)",
         // 최근 3개월 / 6개월 / 1년간 최고·최저 금값 및 레인지 통계
         ranges: {
             "3m": {
-                        "high": 4479.9,
+                        "high": 4444.9,
                         "low": 3425.2,
-                        "vsHigh": -15.6,
-                        "vsLow": 10.4,
-                        "pos": 33.8
+                        "vsHigh": -15.1,
+                        "vsLow": 10.2,
+                        "pos": 34.3
             },
             "6m": {
                         "high": 4755.0,
                         "low": 3425.2,
-                        "vsHigh": -20.5,
-                        "vsLow": 10.4,
-                        "pos": 26.8
+                        "vsHigh": -20.6,
+                        "vsLow": 10.2,
+                        "pos": 26.3
             },
             "1y": {
                         "high": 5586.2,
                         "low": 3425.2,
-                        "vsHigh": -32.3,
-                        "vsLow": 10.4,
-                        "pos": 16.5
+                        "vsHigh": -32.4,
+                        "vsLow": 10.2,
+                        "pos": 16.2
             }
-},
-
-        relativeValuation: {
-            id: "relativeValuation",
-            name: "7. 상대 가치 지표",
-            importance: "밸류에이션 및 과열/저평가 판단 (★★★)",
-            defaultWeight: 0, // 보조 참고 지표 (종합 점수에 필터 역할)
-            description: "금 가격 자체의 절대 레벨뿐만 아니라 은, 구리, 주식, M2 통화량 대비 상대적 고평가/저평가 위치를 측정합니다.",
-            coreLogic: "금/은 비율이 80 이상이면 은 대비 금이 상대적 고평가(또는 안전자산 극단적 선호) 상태이며, M2 대비 금 비율은 장기 통화가치 희석에 비하면 여전히 추가 상승 여력이 있음을 보여줍니다.",
-            indicators: [
-                {
-                    id: "gold_silver_ratio",
-                    name: "금/은 비율 (Gold-Silver Ratio)",
-                    code: "XAU/XAG Ratio (실시간 자동 계산)",
-                    currentValue: 82.9,
-                    unit: "배",
-                    prevValue: 86.2,
-                    change: -1.7,
-                    trend: "down",
-                    impact: "neutral",
-                    score: 0,
-                    explanation: "금 1온스로 은 몇 온스를 살 수 있는지 나타냅니다. 80 이상은 역사적 상단으로 금이 은 대비 매우 고평가되어 있거나 안전자산 선호가 극에 달해 있음을 뜻합니다.",
-                    goldCorrelation: "경기 침체기 상승, 경기 확장기 하락",
-                    benchmark: "80 이상: 안전자산 프리미엄 극대화 / 60 이하: 금 저평가",
-                    autoFetch: true,
-                    asOfDate: "2026-12-08",
-                    sourceUrl: "https://api.gold-api.com"
-                },
-                {
-                    id: "gold_copper_ratio",
-                    name: "금/구리 비율 (Gold-Copper Ratio)",
-                    code: "Gold / Doctor Copper (HG=F 선물)",
-                    currentValue: 673.8,
-                    unit: "배",
-                    prevValue: 610,
-                    change: +15,
-                    trend: "up",
-                    impact: "bullish",
-                    score: +1,
-                    explanation: "경기 민감재인 구리 대비 안전자산인 금의 상대가격입니다. 이 비율의 상승은 글로벌 제조업 경기 둔화와 안전자산으로의 자금 쏠림을 방증합니다.",
-                    goldCorrelation: "경기 둔화기 급등",
-                    benchmark: "비율 상승 = 채권 금리 하락 및 금 강세장과 동행",
-                    autoFetch: true,
-                    asOfDate: "2026-12-08",
-                    sourceUrl: "https://finance.yahoo.com/quote/HG=F"
-                },
-                {
-                    id: "gold_sp500_ratio",
-                    name: "금 대비 S&P 500 비율 (Gold / S&P 500)",
-                    code: "Gold / SPX (^GSPC 자동 계산)",
-                    currentValue: 0.5235,
-                    unit: "배",
-                    prevValue: 0.43,
-                    change: +0.02,
-                    trend: "up",
-                    impact: "neutral",
-                    score: 0,
-                    explanation: "1980년(1.5배)이나 2011년(0.8배)의 역사적 버블 고점에 비하면 현재 금은 주식시장 대비 여전히 합리적인 가치평가 영역에 머물러 있습니다.",
-                    goldCorrelation: "자산 간 자금 로테이션",
-                    benchmark: "0.8 이상 버블 경계, 0.5 미만 균형",
-                    autoFetch: true,
-                    asOfDate: "2026-12-08",
-                    sourceUrl: "https://finance.yahoo.com/quote/%5EGSPC"
-                },
-                {
-                    id: "gold_m2_ratio",
-                    name: "미국 M2 통화량 대비 금 가격",
-                    code: "Gold Price / M2SL (FRED)",
-                    currentValue: "160.6787",
-                    unit: "비율",
-                    prevValue: "0.122",
-                    change: +0.005,
-                    trend: "up",
-                    impact: "bullish",
-                    score: +1,
-                    explanation: "코로나 이후 풀린 막대한 달러 M2 통화 공급량 대비 금 가격은 1980년대나 2011년에 비해 여전히 저평가 상태로, 장기 화폐가치 희석에 비하면 추가 상승 여력이 충분합니다.",
-                    goldCorrelation: "장기 비례 관계",
-                    benchmark: "통화량 증가 = 금의 장기적 우상향 뒷받침",
-                    autoFetch: true,
-                    asOfDate: "2026-12-08",
-                    sourceUrl: "https://fred.stlouisfed.org/series/M2SL"
-                }
-            ],
-            history: {
-                labels: ["2015", "2017", "2019", "2020", "2022", "2024", "2025", "2026"],
-                goldSilver: [75, 78, 85, 115, 88, 86, 83, 84.5],
-                goldCopper: [450, 420, 500, 680, 520, 580, 610, 625]
-            }
-        }
+}
     },
 
     // 8. 실전 팁 및 주요 경제지표 발표 캘린더
