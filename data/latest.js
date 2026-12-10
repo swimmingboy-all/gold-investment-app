@@ -3,14 +3,14 @@
     root.GOLD_LATEST = data;
     if (typeof module !== 'undefined' && module.exports) module.exports = data;
 })(typeof window !== 'undefined' ? window : globalThis, /*<DATA>*/{
-  "generatedAt": "2026-12-10T11:54:28+00:00",
-  "generatedAtKst": "2026-12-10 20:54:28 KST",
+  "generatedAt": "2026-12-10T13:39:15+00:00",
+  "generatedAtKst": "2026-12-10 22:39:15 KST",
   "spot": {
     "gold": 3781.38,
     "silver": 45.508,
     "usdkrw": 1319.26,
     "usdcny": 6.6856,
-    "asOf": "2026-12-10T11:54:28+00:00"
+    "asOf": "2026-12-10T13:39:15+00:00"
   },
   "ranges": {
     "3m": {
@@ -26,6 +26,29 @@
       "low": 3425.2
     }
   },
+  "calendar": [
+    {
+      "id": "cpi",
+      "name": "미국 소비자물가 (CPI)",
+      "short": "CPI",
+      "date": "2026-12-10",
+      "impact": 4
+    },
+    {
+      "id": "ppi",
+      "name": "미국 생산자물가 (PPI)",
+      "short": "PPI",
+      "date": "2026-12-15",
+      "impact": 3
+    },
+    {
+      "id": "pce",
+      "name": "미국 개인소득·지출 (PCE 물가)",
+      "short": "PCE",
+      "date": "2026-12-23",
+      "impact": 3
+    }
+  ],
   "sources": {
     "yahoo": {
       "ok": true,
@@ -43,18 +66,24 @@
       "note": "12주"
     },
     "spot": {
-      "ok": true,
-      "asOf": "2026-12-10T11:54:28+00:00",
-      "note": "gold=3781.38, silver=45.508, usdkrw=1319.26, usdcny=6.6856"
+      "ok": false,
+      "asOf": "2026-12-10T13:39:15+00:00",
+      "note": "usdkrw=1319.26, usdcny=6.6856"
     },
     "etf": {
       "ok": true,
       "asOf": "2026-12-10",
-      "note": "1,440톤"
+      "note": "1,423톤"
     },
     "fred": {
+      "ok": true,
+      "asOf": "2026-09-01",
+      "note": "621개 관측치"
+    },
+    "krx": {
       "ok": false,
-      "note": "FRED_API_KEY 없음 — 월간 지표는 기존 값 유지 (GitHub Actions에서 자동 갱신)"
+      "asOf": null,
+      "note": "GetGeneralProductInfoService_V2: 응답 없음 / GetGeneralProductInfoService: 응답 없음"
     }
   }
 }/*</DATA>*/);
