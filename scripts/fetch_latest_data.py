@@ -304,7 +304,8 @@ def collect_fred(monthly, today):
         upsert(monthly, d1, 'nfp_change', v1 - v0)
         got += 1
     ok = got > 0
-    return {'ok': ok, 'asOf': last_date_of(monthly, 'cpi_yoy'), 'note': f'{got}개 관측치' if ok else 'FRED 응답 없음'}
+    as_of = max((last_date_of(monthly, c) or '') for c in ('fed_funds', 'unrate', 'cpi_yoy', 'core_pce_yoy', 'ppi_yoy', 'm2')) or None
+    return {'ok': ok, 'asOf': as_of, 'note': f'{got}개 관측치' if ok else 'FRED 응답 없음'}
 
 # FRED 릴리스 ID → 화면/알림용 이름. 예정일은 include_release_dates_with_no_data 로 받는다.
 FRED_RELEASES = {
@@ -344,67 +345,81 @@ KRX_ENDPOINTS = [
 ]
 
 def krx_page(endpoint, params):
-    """(items, totalCount, error) 반환"""
+    """(items, totalCount, error, info) 반환. info 는 0건일 때 원인 파악용 응답 요약."""
     key = DATA_GO_KR_KEY
     key_part = 'serviceKey=' + (key if '%' in key else urllib.parse.quote(key, safe=''))  # 인코딩/디코딩 키 모두 허용
     url = f"{endpoint}?{key_part}&{urllib.parse.urlencode({**params, 'resultType': 'json'})}"
     raw = fetch_raw(url, timeout=30, retries=1, quiet=True)
     if raw is None:
-        return None, 0, '응답 없음'
+        return None, 0, '응답 없음', ''
     try:
         data = json.loads(raw.decode('utf-8'))
     except Exception:  # noqa: BLE001 — 키 오류 등은 XML로 옴
-        return None, 0, '비JSON 응답: ' + raw.decode('utf-8', 'replace')[:160].replace('\n', ' ')
+        return None, 0, '비JSON 응답: ' + raw.decode('utf-8', 'replace')[:160].replace('\n', ' '), ''
     try:
         header, body = data['response']['header'], data['response']['body']
     except (KeyError, TypeError):
-        return None, 0, f'예상과 다른 응답 구조: 최상위 키 {list(data)[:6]}'
+        return None, 0, f'예상과 다른 응답 구조: {json.dumps(data, ensure_ascii=False)[:160]}', ''
     if str(header.get('resultCode')) not in ('00', '0', '0000'):
-        return None, 0, f"resultCode={header.get('resultCode')} {header.get('resultMsg')}"
-    items = (body.get('items') or {}).get('item') or []
+        return None, 0, f"resultCode={header.get('resultCode')} {header.get('resultMsg')}", ''
+    items_box = body.get('items')
+    items = (items_box.get('item') if isinstance(items_box, dict) else None) or []
     if isinstance(items, dict):
         items = [items]
-    return items, int(body.get('totalCount') or 0), None
+    info = f"totalCount={body.get('totalCount')}, resultMsg={header.get('resultMsg')}, body={json.dumps(body, ensure_ascii=False)[:120]}"
+    return items, int(body.get('totalCount') or 0), None, info
 
 def collect_krx(daily, today):
     if not DATA_GO_KR_KEY:
         return {'ok': False, 'note': 'DATA_GO_KR_KEY 없음 — KRX 금 시세·김치 프리미엄 미수집'}
     backfill = count_col(daily, 'krx_gold_g') < 200
     begin = (today - datetime.timedelta(days=365 * BACKFILL_YEARS if backfill else 30)).strftime('%Y%m%d')
+    begin_iso = f'{begin[:4]}-{begin[4:6]}-{begin[6:]}'
     errors = []  # 엔드포인트별 가장 구체적인 실패 원인
     for endpoint in KRX_ENDPOINTS:
         tag = endpoint.split('/')[-2]
-        got, names, page, rows_per, ep_err = 0, set(), 1, 1000, None
-        while True:
-            items, total, err = krx_page(endpoint, {'numOfRows': rows_per, 'pageNo': page, 'beginBasDt': begin})
-            if err:
-                ep_err = err
+        ep_err, zero_info = None, []
+        # 날짜 조건으로 0건이면 조건 없이 다시 조회해 로컬에서 날짜를 거른다
+        for flt in ({'beginBasDt': begin}, {}):
+            got, names, page, rows_per = 0, set(), 1, 1000
+            while page <= 20:
+                items, total, err, info = krx_page(endpoint, {'numOfRows': rows_per, 'pageNo': page, **flt})
+                if err:
+                    ep_err = err
+                    break
+                if not items and page == 1:
+                    zero_info.append(f"{'기간조회' if flt else '전체조회'} 0건({info})")
+                for it in items:
+                    name = str(it.get('itmsNm', ''))
+                    names.add(name)
+                    if '1kg' not in name.lower():  # 미니금(100g) 제외, 1Kg 상품 종가 사용
+                        continue
+                    try:
+                        d = str(it['basDt'])
+                        price = float(str(it['clpr']).replace(',', ''))
+                    except (KeyError, ValueError):
+                        ep_err = f'필드 이름 확인 필요: {sorted(it.keys())}'
+                        continue
+                    if not 30000 < price < 2000000:  # 원/g 범위 밖이면 단위가 다른 것
+                        ep_err = f'가격 단위 확인 필요: {name} {price}'
+                        continue
+                    iso = f'{d[:4]}-{d[4:6]}-{d[6:8]}'
+                    if iso >= begin_iso:
+                        upsert(daily, iso, 'krx_gold_g', price)
+                        got += 1
+                if not items or page * rows_per >= total:
+                    break
+                page += 1
+            if got:
+                how = '' if flt else ', 날짜 조건 없이 조회'
+                return {'ok': True, 'asOf': last_date_of(daily, 'krx_gold_g'), 'note': f'{got}일치 ({tag}{how})'}
+            if ep_err:
                 break
-            for it in items:
-                name = str(it.get('itmsNm', ''))
-                names.add(name)
-                if '1kg' not in name.lower():  # 미니금(100g) 제외, 1Kg 상품 종가 사용
-                    continue
-                try:
-                    d = str(it['basDt'])
-                    price = float(str(it['clpr']).replace(',', ''))
-                except (KeyError, ValueError):
-                    ep_err = f'필드 이름 확인 필요: {sorted(it.keys())}'
-                    continue
-                if not 30000 < price < 2000000:  # 원/g 범위 밖이면 단위가 다른 것
-                    ep_err = f'가격 단위 확인 필요: {name} {price}'
-                    continue
-                upsert(daily, f'{d[:4]}-{d[4:6]}-{d[6:8]}', 'krx_gold_g', price)
-                got += 1
-            if not items or page * rows_per >= total:
+            if names:
+                ep_err = f'1Kg 상품을 찾지 못함. 종목명: {sorted(names)[:5]}'
                 break
-            page += 1
-        if got:
-            return {'ok': True, 'asOf': last_date_of(daily, 'krx_gold_g'), 'note': f'{got}일치 ({tag})'}
-        if not ep_err:
-            ep_err = f'1Kg 상품을 찾지 못함. 종목명: {sorted(names)[:5]}' if names else '데이터 없음'
-        errors.append(f'{tag}: {ep_err}')
-    return {'ok': False, 'asOf': last_date_of(daily, 'krx_gold_g'), 'note': ' / '.join(errors)}
+        errors.append(f"{tag}: {ep_err or ' / '.join(zero_info) or '데이터 없음'}")
+    return {'ok': False, 'asOf': last_date_of(daily, 'krx_gold_g'), 'note': ' || '.join(errors)}
 
 # ════════════════════════════════════════════════
 # 6. 현물 시세 (현재값)
@@ -468,11 +483,14 @@ def main():
     log(f"\n[1/7] Yahoo Finance 일별 시세 ({'5년 백필' if backfill_market else '최근 3개월 갱신'})")
     gold_series = []
     ok_cols = []
+    yahoo_last = {}  # col → (date, close) — 현물 API 실패 시 대체값
     for col, sym in YAHOO_SYMBOLS.items():
         rng = '5y' if backfill_market else ('1y' if col == 'gold' else '3mo')
         series = fetch_yahoo_series(sym, rng)
         if col == 'gold':
             gold_series = series
+        if series:
+            yahoo_last[col] = (series[-1][0], series[-1][1])
         for d, c, _h, _l in series:
             upsert(daily, d, col, c)
         if series:
@@ -513,16 +531,27 @@ def main():
 
     # 4) 현물 시세
     log("\n[4/7] 현물 금·은 시세 및 환율")
+    # gold-api.com 은 GitHub Actions 서버에서 막히는 것이 확인됨 → 같은 실행에서 받은 Yahoo 최근 종가로 대체.
+    # 이전 실행의 값을 새 시각으로 다시 쓰지 않는다 (오래된 값이 최신처럼 보이는 문제 방지).
     spot = fetch_spot()
-    prev_spot = old_latest.get('spot', {})
+    fallbacks = []
+    for col, dec in (('gold', 2), ('silver', 3), ('usdkrw', 2)):
+        if col not in spot and col in yahoo_last:
+            d, v = yahoo_last[col]
+            spot[col] = round(v, dec)
+            fallbacks.append(f"{col}←Yahoo {YAHOO_SYMBOLS[col]} {d}")
     spot_ok = 'gold' in spot and 'usdkrw' in spot
-    merged_spot = dict(prev_spot)
-    merged_spot.update(spot)
     if spot:
-        merged_spot['asOf'] = now.isoformat(timespec='seconds')
-    sources['spot'] = {'ok': spot_ok, 'asOf': merged_spot.get('asOf'),
-                       'note': ', '.join(f"{k}={v}" for k, v in spot.items()) or '응답 없음'}
-    log(f"  [{'OK' if spot_ok else 'WARN'}] {sources['spot']['note']}")
+        spot['asOf'] = now.isoformat(timespec='seconds')
+        spot['fallbacks'] = fallbacks
+        merged_spot = spot
+    else:
+        merged_spot = old_latest.get('spot', {})  # 아무것도 못 받으면 이전 값과 이전 시각 그대로
+    note = ', '.join(f"{k}={spot[k]}" for k in ('gold', 'silver', 'usdkrw') if k in spot) or '응답 없음'
+    if fallbacks:
+        note += ' (현물 API 실패 → ' + ', '.join(fallbacks) + ' 종가로 대체)'
+    sources['spot'] = {'ok': spot_ok, 'asOf': merged_spot.get('asOf'), 'note': note}
+    log(f"  [{'OK' if spot_ok else 'WARN'}] {note}")
 
     # 5) ETF 보유량
     log("\n[5/7] 금 ETF(GLD+IAU) 보유량")
