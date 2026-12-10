@@ -36,6 +36,7 @@ import urllib.request
 import json
 import re
 import os
+import sys
 import datetime
 import http.cookiejar
 import xml.etree.ElementTree as ET
@@ -403,6 +404,58 @@ def set_field(content, indicator_id, field_name, new_value, is_string=False):
 def update_asofdate(content, indicator_id, date_str):
     return set_field(content, indicator_id, 'asOfDate', date_str, is_string=True)
 
+def replace_block(content, key, new_block):
+    """`key` 뒤에 오는 { ... } 객체 블록을 중괄호 짝을 맞춰 정확히 교체한다.
+    (들여쓰기에 의존하던 기존 정규식은 다음 카테고리 블록까지 삼키는 버그가 있었음)"""
+    start = content.find(key)
+    if start == -1:
+        return content
+    open_pos = content.find('{', start + len(key))
+    if open_pos == -1:
+        return content
+    depth = 0
+    in_str = None
+    i = open_pos
+    while i < len(content):
+        ch = content[i]
+        if in_str:
+            if ch == '\\':
+                i += 2
+                continue
+            if ch == in_str:
+                in_str = None
+        elif ch in ('"', "'"):
+            in_str = ch
+        elif ch == '{':
+            depth += 1
+        elif ch == '}':
+            depth -= 1
+            if depth == 0:
+                return content[:start] + key + ' ' + new_block + content[i + 1:]
+        i += 1
+    return content
+
+REQUIRED_CATEGORIES = ['realRate', 'dollar', 'supplyDemand', 'inflation',
+                       'macroLabor', 'riskSentiment', 'relativeValuation']
+
+def validate_output(old, new):
+    """갱신 결과가 구조를 망가뜨리지 않았는지 검사. 문제 목록을 반환(빈 목록이면 정상)."""
+    problems = []
+    if 'categories: {' not in new:
+        problems.append("'categories' 블록 없음")
+    for cat in REQUIRED_CATEGORIES:
+        if f'{cat}: {{' not in new:
+            problems.append(f"카테고리 '{cat}' 없음")
+    old_ids = len(re.findall(r'\bid:\s*"', old))
+    new_ids = len(re.findall(r'\bid:\s*"', new))
+    if new_ids != old_ids:
+        problems.append(f"id 개수 변경 {old_ids} -> {new_ids}")
+    if len(new) < len(old) * 0.8:
+        problems.append(f"파일 크기 급감 {len(old)} -> {len(new)} bytes")
+    if new.count('{') != new.count('}') or new.count('[') != new.count(']'):
+        problems.append("괄호 짝 불일치")
+    return problems
+
 def apply_all_updates(rates, gold, silver, krw, dxy, vix, copper, sp500, cot_net, cot_date, etf_tons, macro, gold_ranges=None):
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     file_path = os.path.join(base_dir, 'js', 'indicatorsData.js')
@@ -413,6 +466,7 @@ def apply_all_updates(rates, gold, silver, krw, dxy, vix, copper, sp500, cot_net
 
     with open(file_path, 'r', encoding='utf-8') as f:
         content = f.read()
+    original = content
 
     tz_kst = datetime.timezone(datetime.timedelta(hours=9))
     now_kst = datetime.datetime.now(tz_kst)
@@ -420,26 +474,29 @@ def apply_all_updates(rates, gold, silver, krw, dxy, vix, copper, sp500, cot_net
     source_tag = "FRED API + 미 재무부 공식 동기화" if FRED_API_KEY else "공식 원천 데이터 실시간 동기화"
     now_str = now_kst.strftime("%Y-%m-%d %H:%M:%S") + f" KST ({source_tag})"
 
-    # 1. meta 블록
+    # 1. meta 블록 (count=1: meta 블록의 첫 번째 항목만 교체)
     if gold:
-        content = re.sub(r'goldUSD:\s*[\d\.]+', f'goldUSD: {gold}', content)
+        content = re.sub(r'goldUSD:\s*[\d\.]+', f'goldUSD: {gold}', content, count=1)
     if krw:
-        content = re.sub(r'usdkrw:\s*[\d\.]+', f'usdkrw: {krw}', content)
+        content = re.sub(r'usdkrw:\s*[\d\.]+', f'usdkrw: {krw}', content, count=1)
     if gold and krw:
         krw_g = int(round((gold / 31.1034768) * krw))
         krw_don = int(round(krw_g * 3.75))
-        content = re.sub(r'goldKRW_g:\s*\d+', f'goldKRW_g: {krw_g}', content)
-        content = re.sub(r'goldKRW_don:\s*\d+', f'goldKRW_don: {krw_don}', content)
+        content = re.sub(r'goldKRW_g:\s*\d+', f'goldKRW_g: {krw_g}', content, count=1)
+        content = re.sub(r'goldKRW_don:\s*\d+', f'goldKRW_don: {krw_don}', content, count=1)
     if rates['nominal10y']:
-        content = re.sub(r'us10y:\s*[\d\.]+', f'us10y: {rates["nominal10y"]}', content)
+        content = re.sub(r'us10y:\s*[\d\.]+', f'us10y: {rates["nominal10y"]}', content, count=1)
     if rates['tips10y']:
-        content = re.sub(r'us10yTips:\s*[\d\.]+', f'us10yTips: {rates["tips10y"]}', content)
+        content = re.sub(r'us10yTips:\s*[\d\.]+', f'us10yTips: {rates["tips10y"]}', content, count=1)
     if dxy:
-        content = re.sub(r'dxy:\s*[\d\.]+', f'dxy: {dxy}', content)
+        content = re.sub(r'dxy:\s*[\d\.]+', f'dxy: {dxy}', content, count=1)
     if gold_ranges:
-        ranges_formatted = json.dumps(gold_ranges, indent=12)
-        content = re.sub(r'ranges:\s*\{[\s\S]*?\n\s{8}\}', f'ranges: {ranges_formatted}', content)
-    content = re.sub(r'updatedAt:\s*"[^"]*"', f'updatedAt: "{now_str}"', content)
+        ranges_formatted = json.dumps(gold_ranges, indent=4).replace('\n', '\n        ')
+        content = replace_block(content, 'ranges:', ranges_formatted)
+    # 무엇이든 하나라도 수집됐을 때만 갱신 시각을 바꾼다 (전부 실패했는데 '최신'으로 보이지 않도록)
+    any_collected = any(v is not None for v in [gold, krw, dxy, vix, cot_net, etf_tons, rates.get('tips10y'), rates.get('nominal10y')])
+    if any_collected:
+        content = re.sub(r'updatedAt:\s*"[^"]*"', f'updatedAt: "{now_str}"', content, count=1)
 
     # 2. 1. 실질금리 & 연준 기준금리
     if rates['tips10y'] is not None:
@@ -537,9 +594,16 @@ def apply_all_updates(rates, gold, silver, krw, dxy, vix, copper, sp500, cot_net
         content = set_field(content, 'gold_m2_ratio', 'currentValue', str(gm2), is_string=True)
         content = update_asofdate(content, 'gold_m2_ratio', today)
 
+    problems = validate_output(original, content)
+    if problems:
+        print("\n[ERROR] 갱신 결과 검증 실패 — 파일을 쓰지 않습니다:")
+        for p in problems:
+            print(f"  - {p}")
+        sys.exit(1)
+
     with open(file_path, 'w', encoding='utf-8') as f:
         f.write(content)
-    print(f"\n[SUCCESS] {file_path} 실시간 수집 데이터로 100% 갱신 완료!")
+    print(f"\n[SUCCESS] {file_path} 갱신 완료 (구조 검증 통과)")
 
 # ════════════════════════════════════════════════
 # 메인 실행

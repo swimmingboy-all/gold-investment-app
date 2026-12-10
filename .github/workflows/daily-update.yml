@@ -2,12 +2,18 @@ name: Daily Gold Indicators Auto-Update
 
 on:
   schedule:
-    # 매일 평일 UTC 00:30 (한국 시간 오전 9시 30분, 뉴욕 장 마감 후) 실행
-    - cron: '30 0 * * 1-5'
+    # 화~토 UTC 00:30 (한국 시간 오전 9시 30분) = 미국 월~금 장 마감 후
+    # (금요일 종가가 월요일까지 미뤄지지 않도록 토요일 실행 포함)
+    - cron: '30 0 * * 2-6'
   workflow_dispatch: # GitHub 웹에서 버튼 클릭으로 언제든 수동 즉시 실행 가능
 
 permissions:
   contents: write
+
+# 수동 실행과 예약 실행이 겹쳐 서로 덮어쓰지 않도록 한 번에 하나만 실행
+concurrency:
+  group: daily-gold-update
+  cancel-in-progress: false
 
 jobs:
   update-gold-data:
@@ -24,8 +30,21 @@ jobs:
       - name: 최신 금 시세 및 거시경제 지표 수집
         env:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          PYTHONIOENCODING: utf-8
         run: |
           python scripts/fetch_latest_data.py
+
+      - name: 데이터 파일 구조 검증 (브라우저와 같은 방식으로 로드)
+        run: |
+          node -e "
+            const d = require('./js/indicatorsData.js');
+            const need = ['realRate','dollar','supplyDemand','inflation','macroLabor','riskSentiment','relativeValuation'];
+            const missing = need.filter(k => !d.categories || !d.categories[k] || !Array.isArray(d.categories[k].indicators) || d.categories[k].indicators.length === 0);
+            if (missing.length) { console.error('누락된 카테고리:', missing); process.exit(1); }
+            if (!d.meta || !(d.meta.goldUSD > 0) || !d.meta.ranges) { console.error('meta 블록 손상'); process.exit(1); }
+            const n = need.reduce((s, k) => s + d.categories[k].indicators.length, 0);
+            console.log('OK: 카테고리 ' + need.length + '개, 지표 ' + n + '개, 금 \$' + d.meta.goldUSD);
+          "
 
       - name: 변경 사항 커밋 및 푸시
         run: |
@@ -36,5 +55,6 @@ jobs:
             echo "변경된 데이터가 없습니다."
           else
             git commit -m "[Auto] Daily Gold Indicators & Market Data Update"
+            git pull --rebase origin main
             git push
           fi

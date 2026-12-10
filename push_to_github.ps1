@@ -13,7 +13,13 @@ git add .
 Write-Host "[2/3] 커밋 생성 중..." -ForegroundColor Green
 git commit -m "update: Gold Matrix web application files" 2>$null
 
-Write-Host "[3/3] GitHub로 푸시 중..." -ForegroundColor Green
+Write-Host "[3/3] 원격 자동 갱신 커밋 반영 후 GitHub로 푸시 중..." -ForegroundColor Green
+git pull --rebase origin main
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "원격 변경과 충돌이 발생했습니다. 충돌을 해결한 뒤 'git rebase --continue' 후 다시 실행하세요." -ForegroundColor Red
+    Read-Host
+    exit 1
+}
 git push -u origin main
 
 Write-Host ""
