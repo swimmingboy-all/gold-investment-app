@@ -466,23 +466,7 @@ const App = {
     },
 
     // ───────── 캘린더 ─────────
-    calendarEvents() {
-        const today = U.todayIso();
-        const firstFriday = (y, m) => { for (let d = 1; d <= 7; d++) { const dt = new Date(y, m, d); if (dt.getDay() === 5) return U.toIso(dt); } return null; };
-        const midWeekday = (y, m, day) => { const dt = new Date(y, m, day); while (dt.getDay() === 0 || dt.getDay() === 6) dt.setDate(dt.getDate() + 1); return U.toIso(dt); };
-        const next = (fn) => { const t = new Date(); for (let k = 0; k < 3; k++) { const d = fn(t.getFullYear(), t.getMonth() + k); if (d && d >= today) return d; } return null; };
-
-        const fomc = GOLD_DEFS.fomcDecisionDates.find(d => d >= today);
-        const wgc = GOLD_DEFS.wgcReportDates.find(d => d >= today);
-        const cpi = next((y, m) => midWeekday(y, m, 12));
-        const events = [
-            fomc && { short: 'FOMC 금리 결정', name: '미국 FOMC 금리 결정 & 기자회견', date: fomc, impact: 5, exact: true, note: '연준 공식 일정' },
-            { short: '고용보고서 (추정)', name: '미국 고용보고서 (비농업 고용 · 실업률)', date: next(firstFriday), impact: 4, exact: false, note: '통상 매월 첫째 금요일 — 날짜는 추정' },
-            cpi && { short: 'CPI (추정)', name: '미국 소비자물가 (CPI)', date: cpi, impact: 4, exact: false, note: '통상 매월 중순 — 날짜는 추정' },
-            wgc && { short: 'WGC 수요 보고서', name: 'WGC 금 수요 동향 분기 보고서', date: wgc, impact: 4, exact: false, note: '대략적 시기 — WGC 사이트 확인' }
-        ].filter(e => e && e.date);
-        return events.map(e => ({ ...e, dDay: U.daysBetween(today, e.date) })).sort((a, b) => a.dDay - b.dDay);
-    },
+    calendarEvents() { return GoldStore.calendarEvents(); },
 
     renderCalendar() {
         $('economic-calendar-list').innerHTML = this.calendarEvents().map(e => {
@@ -500,7 +484,7 @@ const App = {
                     <span class="text-[11px] text-amber-300 shrink-0" aria-label="중요도 ${e.impact}/5">${'★'.repeat(e.impact)}<span class="text-slate-600">${'★'.repeat(5 - e.impact)}</span></span>
                 </div>`;
         }).join('');
-        setText('calendar-note', 'FOMC는 연준 공식 일정(2027년은 2026-11-12 개정 발표 반영)입니다. 고용·CPI는 통상 패턴으로 추정한 날짜이니 BLS 일정을 함께 확인하세요.');
+        setText('calendar-note', 'FOMC는 연준 공식 일정(2027년은 2026-11-12 개정 발표 반영), 고용·CPI·PPI·PCE는 FRED 공식 발표 일정입니다. FRED 키가 없을 때만 통상 패턴으로 추정하며 "추정"으로 표시합니다. 날짜는 미국 기준입니다.');
 
         const w = GOLD_RULES.presets.balanced.weights;
         $('priority-tips-list').innerHTML = GOLD_DEFS.categories.slice().sort((a, b) => (w[b.id] || 0) - (w[a.id] || 0)).map((c, i) => `

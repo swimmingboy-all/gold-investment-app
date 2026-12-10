@@ -168,6 +168,53 @@ const GOLD_TESTS = (function () {
         assert(m.krx === null || (m.krx.price > 0 && Number.isFinite(m.krx.premium)), 'krx 형식 오류');
     });
 
+    // ───────── 알림 (js/alerts.js) ─────────
+    const A = () => root.GoldAlerts;
+    const cfg = { scoreChange: 15, kimchiPremium: 3, eventDaysBefore: 1 };
+    const snap = (over = {}) => ({
+        date: '2026-12-10', score: -10, signal: 'HOLD', signalLabel: '중립 (Hold)', top: [], risks: [], gold: 3780, goldKRW_g: 160000, kimchi: 1.0,
+        indicators: { us10y_tips: { name: 'TIPS', score: -2, status: 'ok', value: 2.81, unit: '%', decimals: 2 }, ism_manufacturing: { name: 'ISM', score: 0, status: 'ok', value: 48.5, unit: 'pt', decimals: 1 } },
+        sources: { yahoo: true, treasury: true, spot: true }, events: [], ...over
+    });
+
+    test('알림: 첫 실행은 변화 알림 없이 기준만 저장 (공식 일정만 알림)', () => {
+        const ev = [{ id: 'fomc', short: 'FOMC', date: '2026-12-11', exact: true, dDay: 1 }, { id: 'cpi', short: 'CPI (추정)', date: '2026-12-11', exact: false, dDay: 1 }];
+        const r = A().diff(null, snap({ events: ev }), cfg, '2026-12-10');
+        assert(r.lines.length === 1 && r.lines[0].includes('FOMC'), r.lines.join('|'));
+        assert(r.notifiedEvents.includes('fomc:2026-12-11'), '일정 기록 안 됨');
+    });
+
+    test('알림: 같은 일정은 한 번만 보낸다', () => {
+        const ev = [{ id: 'fomc', short: 'FOMC', date: '2026-12-11', exact: true, dDay: 1 }];
+        const first = A().diff(snap(), snap({ events: ev }), cfg, '2026-12-10');
+        const second = A().diff({ ...snap(), notifiedEvents: first.notifiedEvents }, snap({ events: ev }), cfg, '2026-12-10');
+        assert(first.lines.length === 1 && second.lines.length === 0, `${first.lines.length}/${second.lines.length}`);
+    });
+
+    test('알림: 등급 변경 · 지표 구간 이동 · 김프 임계값 · 수집 실패', () => {
+        const prev = snap();
+        const cur = snap({
+            score: 25, signal: 'BUY', signalLabel: '우호 (Buy)', kimchi: 3.4,
+            indicators: { ...prev.indicators, us10y_tips: { ...prev.indicators.us10y_tips, score: -1, value: 2.5 } },
+            sources: { yahoo: false, treasury: true, spot: true }
+        });
+        const text = A().diff(prev, cur, cfg, '2026-12-10').lines.join('\n');
+        ['등급 변경', '지표 구간 이동', 'TIPS: -2 → -1', '김치 프리미엄 +3.40%', '수집 실패'].forEach(s => assert(text.includes(s), `없음: ${s}\n${text}`));
+    });
+
+    test('알림: 변화가 없으면 아무것도 보내지 않는다', () => {
+        const r = A().diff(snap(), snap({ score: -5 }), cfg, '2026-12-10');
+        assert(r.lines.length === 0, r.lines.join('|'));
+    });
+
+    test('알림: 실제 데이터로 스냅숏과 메시지를 만든다', () => {
+        if (!root.GOLD_HISTORY) return;
+        const s = A().snapshot({ preset: 'balanced' }, '2026-12-10');
+        assert(Number.isFinite(s.score) && s.indicators.us10y_tips, '스냅숏 오류');
+        const msg = A().compose(s, ['테스트'], { dashboardUrl: 'https://example.com/' });
+        assert(msg.includes('Gold Matrix') && msg.includes('테스트') && msg.includes('href="https://example.com/"'), msg);
+    });
+
     return T;
 })();
 

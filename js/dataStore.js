@@ -388,8 +388,44 @@ const GoldStore = (function () {
         }]));
     }
 
+    // ───────── 발표 일정 (FOMC: 연준 공식 / 고용·CPI·PPI·PCE: FRED 공식 일정, 없으면 추정) ─────────
+    function calendarEvents(today = todayIso()) {
+        const { defs, latest } = D();
+        const events = [];
+        const fomc = (defs.fomcDecisionDates || []).find(d => d >= today);
+        if (fomc) events.push({ id: 'fomc', short: 'FOMC 금리 결정', name: '미국 FOMC 금리 결정 & 기자회견', date: fomc, impact: 5, exact: true, note: '연준 공식 일정' });
+
+        const seen = new Set();
+        (latest.calendar || []).filter(e => e.date >= today).forEach(e => {
+            if (seen.has(e.id)) return;
+            seen.add(e.id);
+            events.push({ ...e, exact: true, note: 'FRED 공식 발표 일정' });
+        });
+
+        const t = parseIso(today);
+        const nextMatch = (fn) => { for (let k = 0; k < 3; k++) { const d = fn(t.getFullYear(), t.getMonth() + k); if (d && d >= today) return d; } return null; };
+        const firstFriday = (y, m) => {
+            for (let d = 1; d <= 7; d++) {
+                const dt = new Date(y, m, d);
+                if (dt.getDay() !== 5) continue;
+                if (dt.getMonth() === 0 && d === 1) dt.setDate(8);        // 1월 1일(신정)이면 다음 주 금요일
+                if (dt.getMonth() === 6 && d === 4) dt.setDate(3);        // 7월 4일(독립기념일)이면 전날 목요일
+                return toIso(dt);
+            }
+            return null;
+        };
+        const midWeekday = (y, m) => { const dt = new Date(y, m, 12); while (dt.getDay() === 0 || dt.getDay() === 6) dt.setDate(dt.getDate() + 1); return toIso(dt); };
+        if (!seen.has('nfp')) events.push({ id: 'nfp', short: '고용보고서 (추정)', name: '미국 고용보고서 (비농업 고용 · 실업률)', date: nextMatch(firstFriday), impact: 4, exact: false, note: '통상 매월 첫째 금요일 — 추정' });
+        if (!seen.has('cpi')) events.push({ id: 'cpi', short: 'CPI (추정)', name: '미국 소비자물가 (CPI)', date: nextMatch(midWeekday), impact: 4, exact: false, note: '통상 매월 중순 — 추정' });
+
+        const wgc = (defs.wgcReportDates || []).find(d => d >= today);
+        if (wgc) events.push({ id: 'wgc', short: 'WGC 수요 보고서', name: 'WGC 금 수요 동향 분기 보고서', date: wgc, impact: 4, exact: false, note: '대략적 시기 — WGC 사이트 확인' });
+
+        return events.filter(e => e.date).map(e => ({ ...e, dDay: daysBetween(today, e.date) })).sort((a, b) => a.dDay - b.dDay);
+    }
+
     return {
-        build, market, setLive, getLive, scoreHistory, gradeOutcomes,
+        build, market, setLive, getLive, scoreHistory, gradeOutcomes, calendarEvents,
         column, derived, seriesFor, valueAt, lastIdx,
         util: { toIso, parseIso, addDays, daysBetween, todayIso, fmt, signed }
     };

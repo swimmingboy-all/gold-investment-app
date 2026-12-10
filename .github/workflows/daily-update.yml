@@ -6,12 +6,18 @@ on:
     # (금요일 종가가 월요일까지 미뤄지지 않도록 토요일 실행 포함)
     - cron: '30 0 * * 2-6'
   workflow_dispatch: # GitHub 웹에서 버튼 클릭으로 언제든 수동 즉시 실행 가능
+    inputs:
+      test_alert:
+        description: '텔레그램 테스트 메시지 보내기'
+        type: boolean
+        default: false
   push:
     paths:
       - 'js/**'
       - 'data/manual_inputs.js'
       - 'tests/**'
       - 'scripts/**'
+      - 'config/**'
 
 permissions:
   contents: write
@@ -53,12 +59,33 @@ jobs:
         if: github.event_name != 'push'
         run: node tests/run.js
 
+      - name: 알림 미리보기 (코드 변경 시 — 발송·저장 안 함)
+        if: github.event_name == 'push'
+        run: node scripts/notify.js --dry-run
+
+      - name: 텔레그램 테스트 메시지
+        if: github.event_name == 'workflow_dispatch' && inputs.test_alert
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: node scripts/notify.js --test
+
+      - name: 변화 알림 (텔레그램)
+        if: github.event_name != 'push'
+        # 알림 실패가 데이터 커밋을 막지 않도록 함 (실패 시 상태를 저장하지 않아 다음 실행에 재시도)
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: node scripts/notify.js
+
       - name: 변경 사항 커밋 및 푸시
         if: github.event_name != 'push'
         run: |
           git config --global user.name 'github-actions[bot]'
           git config --global user.email 'github-actions[bot]@users.noreply.github.com'
           git add data/history.js data/latest.js
+          if [ -f data/alert_state.json ]; then git add data/alert_state.json; fi
           if git diff --staged --quiet; then
             echo "변경된 데이터가 없습니다."
           else

@@ -27,6 +27,7 @@ js/
   dataStore.js             정의 + 히스토리 + 수동 입력 + 실시간 시세 → 화면용 모델
   scoringEngine.js         규칙 표로 지표·카테고리·종합 점수 계산
   domestic.js              국내 투자 탭 (KRX·김치 프리미엄, 세후 비교, 보유 현황)
+  alerts.js                알림 판단 로직 (Node·브라우저 공용 순수 함수)
   apiService.js            브라우저에서 현재 금·은·환율 조회 ('현재 시세 동기화' 버튼)
   charts.js                Chart.js 차트 (모두 history.js 기반)
   app.js                   화면 컨트롤러
@@ -37,6 +38,9 @@ data/
 scripts/
   fetch_latest_data.py     수집기 — data/history.js, data/latest.js 를 통째로 생성
   jsdata.py                JS 데이터 파일 읽기/쓰기
+  notify.js                텔레그램 알림 (data/alert_state.json 과 비교)
+  loadModel.js             Node 에서 브라우저와 같은 순서로 모듈 로드
+config/alerts.json         알림 조건
 tests/
   scoring.spec.js          규칙·엔진·스토어 테스트
   run.js / run.html        Node(CI) / 브라우저 실행기
@@ -66,9 +70,34 @@ Settings → Secrets and variables → Actions → New repository secret
 |---|---|
 | `FRED_API_KEY` | 월간 거시 지표 ([무료 발급](https://fredaccount.stlouisfed.org/apikeys)) |
 | `DATA_GO_KR_KEY` | KRX 금 시세 ([금융위원회_일반상품시세정보 활용 신청](https://www.data.go.kr/data/15094805/openapi.do), 승인 후 마이페이지의 일반 인증키. 인코딩/디코딩 키 모두 가능) |
+| `TELEGRAM_BOT_TOKEN` | 텔레그램 알림 봇 토큰 (아래 '알림' 참고) |
+| `TELEGRAM_CHAT_ID` | 알림을 받을 대화 ID |
 
 KRX 키를 등록한 뒤 첫 수집 로그(Actions → 실행 기록 → `[7/7]` 단계)에 `OK`가 보이면 정상입니다.
 실패하면 같은 줄에 원인(키 미등록, 응답 필드 이름 등)이 찍힙니다. 이 데이터는 공공누리 제4유형(비상업·변경금지)이므로 개인용으로만 쓰세요.
+
+---
+
+## 알림 (텔레그램)
+
+매일 수집 직후 `scripts/notify.js`가 어제 상태(`data/alert_state.json`)와 비교해 **변화가 있을 때만** 보냅니다.
+
+| 알림 | 조건 (`config/alerts.json`) |
+|---|---|
+| 등급 변경 | 종합 등급이 바뀜 (예: 중립 → 우호) |
+| 점수 급변 | 등급은 같지만 점수가 `scoreChange`(기본 15)점 이상 움직임 |
+| 지표 구간 이동 | 지표 점수가 다른 구간으로 넘어감 (최대 6개 표시) |
+| 갱신 필요 | 수동 입력 지표가 오래되어 점수에서 빠짐 |
+| 김치 프리미엄 | `kimchiPremium`(기본 3%)을 넘거나 다시 내려옴 |
+| 수집 실패 | 정상이던 원천이 실패로 바뀜 |
+| 일정 임박 | FOMC · 고용 · CPI · PPI · PCE 공식 일정 1~2일 전 (한 번만) |
+
+**설정 방법**
+1. 텔레그램에서 `@BotFather` → `/newbot` → 봇 토큰 받기 → Secret `TELEGRAM_BOT_TOKEN`
+2. 만든 봇에게 아무 메시지나 보낸 뒤 브라우저로 `https://api.telegram.org/bot<토큰>/getUpdates` 열기 → `"chat":{"id":...}` 숫자 → Secret `TELEGRAM_CHAT_ID`
+3. Actions → Daily Gold Indicators Auto-Update → **Run workflow** → '텔레그램 테스트 메시지 보내기' 체크 → 실행
+
+첫 실행은 기준 상태만 저장합니다(변화 알림 없음). 미리보기: `node scripts/notify.js --dry-run`.
 
 ---
 

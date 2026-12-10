@@ -306,6 +306,32 @@ def collect_fred(monthly, today):
     ok = got > 0
     return {'ok': ok, 'asOf': last_date_of(monthly, 'cpi_yoy'), 'note': f'{got}개 관측치' if ok else 'FRED 응답 없음'}
 
+# FRED 릴리스 ID → 화면/알림용 이름. 예정일은 include_release_dates_with_no_data 로 받는다.
+FRED_RELEASES = {
+    50: ('nfp', '미국 고용보고서 (비농업 고용 · 실업률)', '고용보고서', 4),
+    10: ('cpi', '미국 소비자물가 (CPI)', 'CPI', 4),
+    46: ('ppi', '미국 생산자물가 (PPI)', 'PPI', 3),
+    54: ('pce', '미국 개인소득·지출 (PCE 물가)', 'PCE', 3),
+}
+
+def fetch_release_calendar(today):
+    """공식 발표 예정일 [{id, name, short, date, impact}] (미국 날짜). 키 없거나 실패 시 []"""
+    if not FRED_API_KEY:
+        return []
+    out = []
+    for rid, (key, name, short, impact) in FRED_RELEASES.items():
+        params = urllib.parse.urlencode({
+            'release_id': rid, 'api_key': FRED_API_KEY, 'file_type': 'json',
+            'include_release_dates_with_no_data': 'true', 'realtime_start': today.isoformat(),
+            'sort_order': 'asc', 'limit': 3,
+        })
+        data = fetch_json(f"https://api.stlouisfed.org/fred/release/dates?{params}", timeout=20)
+        for r in (data or {}).get('release_dates', []):
+            d = r.get('date')
+            if d and d >= today.isoformat():
+                out.append({'id': key, 'name': name, 'short': short, 'date': d, 'impact': impact})
+    return sorted(out, key=lambda e: e['date'])
+
 # ════════════════════════════════════════════════
 # 5-2. KRX 금현물 종가 (공공데이터포털 금융위원회_일반상품시세정보, DATA_GO_KR_KEY 필요)
 #   데이터는 기준일 다음 영업일 13시 이후 제공 → 매일 실행 시 1~2 영업일 지연이 정상.
@@ -511,6 +537,11 @@ def main():
     log("\n[6/7] FRED 월간 거시 지표")
     sources['fred'] = collect_fred(monthly, today)
     log(f"  [{'OK' if sources['fred']['ok'] else 'INFO'}] {sources['fred']['note']}")
+    calendar = fetch_release_calendar(today)
+    if calendar:
+        log(f"  [OK] 공식 발표 일정 {len(calendar)}건: " + ', '.join(f"{e['short']} {e['date']}" for e in calendar[:4]))
+    else:
+        calendar = [e for e in old_latest.get('calendar', []) if e.get('date', '') >= today.isoformat()]
 
     # 7) KRX 금현물
     log("\n[7/7] KRX 금현물 종가 (공공데이터포털)")
@@ -548,6 +579,7 @@ def main():
         'generatedAtKst': now.astimezone(KST).strftime('%Y-%m-%d %H:%M:%S KST'),
         'spot': merged_spot,
         'ranges': ranges or old_latest.get('ranges'),
+        'calendar': calendar,
         'sources': sources,
     }
 

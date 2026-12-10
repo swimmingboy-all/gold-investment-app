@@ -1,0 +1,8 @@
+{
+  "preset": "balanced",
+  "scoreChange": 15,
+  "indicatorBandChanges": true,
+  "kimchiPremium": 3,
+  "eventDaysBefore": 1,
+  "dashboardUrl": "https://swimmingboy-all.github.io/gold-investment-app/"
+}
