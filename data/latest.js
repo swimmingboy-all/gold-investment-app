@@ -3,14 +3,14 @@
     root.GOLD_LATEST = data;
     if (typeof module !== 'undefined' && module.exports) module.exports = data;
 })(typeof window !== 'undefined' ? window : globalThis, /*<DATA>*/{
-  "generatedAt": "2026-12-10T13:39:15+00:00",
-  "generatedAtKst": "2026-12-10 22:39:15 KST",
+  "generatedAt": "2026-12-10T13:44:06+00:00",
+  "generatedAtKst": "2026-12-10 22:44:06 KST",
   "spot": {
     "gold": 3781.38,
     "silver": 45.508,
     "usdkrw": 1319.26,
     "usdcny": 6.6856,
-    "asOf": "2026-12-10T13:39:15+00:00"
+    "asOf": "2026-12-10T13:44:06+00:00"
   },
   "ranges": {
     "3m": {
@@ -67,13 +67,13 @@
     },
     "spot": {
       "ok": false,
-      "asOf": "2026-12-10T13:39:15+00:00",
+      "asOf": "2026-12-10T13:44:06+00:00",
       "note": "usdkrw=1319.26, usdcny=6.6856"
     },
     "etf": {
       "ok": true,
       "asOf": "2026-12-10",
-      "note": "1,423톤"
+      "note": "1,435톤"
     },
     "fred": {
       "ok": true,

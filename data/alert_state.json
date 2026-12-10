@@ -1,7 +1,7 @@
 {
   "date": "2026-12-10",
-  "generatedAt": "2026-12-10T13:39:15+00:00",
-  "score": 0,
+  "generatedAt": "2026-12-10T13:44:06+00:00",
+  "score": -5,
   "signal": "HOLD",
   "signalLabel": "중립 (Hold)",
   "top": [
@@ -50,9 +50,9 @@
     },
     "dxy": {
       "name": "ICE 달러 인덱스 (DXY)",
-      "score": 0,
+      "score": -1,
       "status": "ok",
-      "value": 104.824,
+      "value": 105.006,
       "unit": "pt",
       "decimals": 2
     },
@@ -60,7 +60,7 @@
       "name": "달러 인덱스 3개월 변화율",
       "score": -2,
       "status": "ok",
-      "value": 5.754640839386593,
+      "value": 5.938256658595642,
       "unit": "%",
       "decimals": 1
     },
@@ -140,7 +140,7 @@
       "name": "CBOE VIX (공포지수)",
       "score": 0,
       "status": "ok",
-      "value": 21.11,
+      "value": 21.05,
       "unit": "pt",
       "decimals": 1
     },
@@ -164,7 +164,7 @@
       "name": "금 ETF 보유량 (GLD+IAU, 3개월 변화)",
       "score": null,
       "status": "insufficient",
-      "value": 1422.8,
+      "value": 1435.3,
       "unit": "톤",
       "decimals": 0
     },
@@ -212,7 +212,7 @@
       "name": "금/은 비율",
       "score": -1,
       "status": "ok",
-      "value": 82.64220183486238,
+      "value": 83.20324490243368,
       "unit": "배",
       "decimals": 1
     },
@@ -220,7 +220,7 @@
       "name": "금/구리 비율 (3개월 변화)",
       "score": 0,
       "status": "ok",
-      "value": 676.2762762762763,
+      "value": 675.7902234885585,
       "unit": "배",
       "decimals": 0
     },
@@ -236,7 +236,7 @@
       "name": "금 / 미국 M2 통화량",
       "score": 0,
       "status": "ok",
-      "value": 162.6835735654066,
+      "value": 161.26002855588797,
       "unit": "$ / M2 1조$",
       "decimals": 0
     }
