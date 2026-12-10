@@ -14,6 +14,7 @@ if (fs.existsSync(r('data/latest.js'))) require(r('data/latest.js'));    // GOLD
 if (fs.existsSync(r('data/history.js'))) require(r('data/history.js'));  // GOLD_HISTORY
 globalThis.GoldScoringEngine = require(r('js/scoringEngine.js'));
 globalThis.GoldStore = require(r('js/dataStore.js'));
+globalThis.GoldDomestic = require(r('js/domestic.js'));
 
 const { runGoldTests } = require('./scoring.spec.js');
 const out = runGoldTests();

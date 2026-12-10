@@ -117,7 +117,18 @@ const GoldStore = (function () {
         },
         nfp_3m: () => rollingMean(column('monthly', 'nfp_change'), 3),
         gold_equity_corr: () => rollingCorr(column('daily', 'gold'), column('daily', 'sp500'), 63),
-        gold_krw: () => combine(column('daily', 'gold'), column('daily', 'usdkrw'), (g, k) => g / OZ_G * k)
+        gold_krw: () => combine(column('daily', 'gold'), column('daily', 'usdkrw'), (g, k) => g / OZ_G * k),
+        // 국제가 환산 이론가 (원/g): KRX 날짜 d 의 15:30 KST 시점에 알려진 값 = COMEX 전일(d-1) 종가 × 당일 환율 (근사)
+        krx_theo: () => {
+            const k = column('daily', 'krx_gold_g'), g = column('daily', 'gold'), x = column('daily', 'usdkrw');
+            const dates = [], values = [];
+            k.dates.forEach(d => {
+                const gv = valueAt(g, addDays(d, -1)), xv = valueAt(x, d);
+                if (gv && xv) { dates.push(d); values.push(gv / OZ_G * xv); }
+            });
+            return { dates, values };
+        },
+        kimchi_premium: () => combine(column('daily', 'krx_gold_g'), derived('krx_theo'), (k, t) => (k / t - 1) * 100)
     };
 
     function derived(name) {
@@ -309,7 +320,20 @@ const GoldStore = (function () {
             krw = { lo1y: lo, hi1y: hi, pctile1y: pctile, decomp3m: decomp(91), decomp1y: decomp(365) };
         }
 
+        // KRX 금현물 실거래가 & 김치 프리미엄
+        let krx = null;
+        const kp = derived('kimchi_premium');
+        if (kp.values.length) {
+            const i = kp.values.length - 1, d = kp.dates[i];
+            const yr = kp.values.slice(lastIdx(kp, addDays(d, -365)) + 1);
+            krx = {
+                date: d, price: valueAt(column('daily', 'krx_gold_g'), d), theo: valueAt(derived('krx_theo'), d), premium: kp.values[i],
+                avg1y: yr.reduce((a, b) => a + b, 0) / yr.length, min1y: Math.min(...yr), max1y: Math.max(...yr)
+            };
+        }
+
         return {
+            krx,
             gold, usdkrw, goldKRW_g, goldKRW_don: goldKRW_g ? Math.round(goldKRW_g * 3.75) : null,
             silver: (useLive && live.silver) || spot.silver || null,
             dxy, us10y: last(column('daily', 'us10y_nominal')), us10yTips: tips,

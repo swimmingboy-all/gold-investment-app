@@ -53,7 +53,8 @@ const App = {
         if (window.lucide) lucide.createIcons();
     },
 
-    isTab(t) { return t === 'summary' || t === 'calendar' || GOLD_DEFS.categories.some(c => c.id === t); },
+    isTab(t) { return ['summary', 'calendar', 'domestic'].includes(t) || GOLD_DEFS.categories.some(c => c.id === t); },
+    isCategory(t) { return GOLD_DEFS.categories.some(c => c.id === t); },
     weights() { return GOLD_RULES.presets[this.preset].weights; },
 
     recompute() {
@@ -159,6 +160,13 @@ const App = {
         setText('ticker-dxy', m.dxy ? fmtN(m.dxy, 2) : '-');
         setText('ticker-us10y', m.us10y !== null ? `${fmtN(m.us10y, 2)}%` : '-');
         setText('ticker-tips', m.us10yTips !== null ? `${fmtN(m.us10yTips, 2)}%` : '-');
+        if (m.krx) {
+            $('ticker-krx-chip').classList.remove('hidden');
+            setText('ticker-krx', `${fmtN(m.krx.price)}원`);
+            const k = $('ticker-kimchi');
+            k.textContent = `(프리미엄 ${signed(m.krx.premium, 1)}%)`;
+            k.className = `text-[10px] ${m.krx.premium >= 3 ? 'text-rose-300' : 'text-slate-400'}`;
+        }
 
         let label = m.updatedAtKst ? m.updatedAtKst.replace(' KST', '') : '없음';
         if (m.priceSource === 'live' && m.priceAt) {
@@ -513,7 +521,7 @@ const App = {
     // ───────── 데이터 상태 ─────────
     renderDataStatus() {
         const src = this.market.sources || {};
-        const names = { yahoo: 'Yahoo Finance 시세', treasury: '미 재무부 금리', cftc: 'CFTC 선물 포지션', spot: '현물 금·은·환율', etf: '금 ETF 보유량', fred: 'FRED 월간 거시' };
+        const names = { yahoo: 'Yahoo Finance 시세', treasury: '미 재무부 금리', cftc: 'CFTC 선물 포지션', spot: '현물 금·은·환율', etf: '금 ETF 보유량', fred: 'FRED 월간 거시', krx: 'KRX 금현물 (공공데이터)' };
         const cards = Object.entries(names).map(([k, label]) => {
             const s = src[k];
             const ok = s && s.ok;
@@ -537,8 +545,10 @@ const App = {
         document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
         $('view-summary').classList.toggle('hidden', tabId !== 'summary');
         $('view-calendar').classList.toggle('hidden', tabId !== 'calendar');
-        $('view-categories').classList.toggle('hidden', tabId === 'summary' || tabId === 'calendar');
-        if (tabId !== 'summary' && tabId !== 'calendar') this.renderCategory(tabId);
+        $('view-domestic').classList.toggle('hidden', tabId !== 'domestic');
+        $('view-categories').classList.toggle('hidden', !this.isCategory(tabId));
+        if (this.isCategory(tabId)) this.renderCategory(tabId);
+        if (tabId === 'domestic') { try { GoldDomestic.render(GoldStore.market({})); } catch (e) { console.error('domestic', e); } }
         if (history.replaceState) history.replaceState(null, '', tabId === 'summary' ? location.pathname + location.search : '#' + tabId);
         if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
     },

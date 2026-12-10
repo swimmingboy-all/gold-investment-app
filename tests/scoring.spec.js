@@ -122,6 +122,52 @@ const GOLD_TESTS = (function () {
         pts.forEach(p => assert(p.score >= -100 && p.score <= 100, `${p.date}: ${p.score}`));
     });
 
+    // ───────── 국내 투자 (js/domestic.js) ─────────
+    const dom = () => root.GoldDomestic;
+    const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
+
+    test('세후 계산: 비용·세금이 없으면 세후 수익률 = 가격 변화율', () => {
+        const r = dom().netResult({ buy: 0, sell: 0, annual: 0, taxRate: 0, allowance: 0 }, 10000000, 10, 1);
+        assert(near(r.net, 1000000) && near(r.netPct, 10) && r.tax === 0, JSON.stringify(r));
+    });
+
+    test('세후 계산: 15.4% 과세, 해외 ETF 250만 원 공제, 손실이면 세금 0', () => {
+        const kr = dom().netResult({ buy: 0, sell: 0, annual: 0, taxRate: 15.4, allowance: 0 }, 10000000, 10, 1);
+        assert(near(kr.tax, 154000) && near(kr.net, 846000), `국내 ${kr.tax}`);
+        const us = dom().netResult({ buy: 0, sell: 0, annual: 0, taxRate: 22, allowance: 2500000 }, 10000000, 30, 1);
+        assert(near(us.tax, 110000), `해외 ${us.tax}`); // (300만 − 250만) × 22%
+        const loss = dom().netResult({ buy: 0, sell: 0, annual: 0, taxRate: 15.4, allowance: 0 }, 10000000, -10, 1);
+        assert(loss.tax === 0 && near(loss.net, -1000000), `손실 ${loss.net}`);
+    });
+
+    test('세후 계산: 매입·매도 비용과 연 보수 반영', () => {
+        const r = dom().netResult({ buy: 10, sell: 10, annual: 0, taxRate: 0, allowance: 0 }, 1100, 0, 1);
+        assert(near(r.proceeds, 900) && near(r.net, -200), JSON.stringify(r)); // 1100/1.1=1000 → ×0.9 = 900
+        const f = dom().netResult({ buy: 0, sell: 0, annual: 1, taxRate: 0, allowance: 0 }, 1000, 0, 2);
+        assert(near(f.proceeds, 980.1), `보수 ${f.proceeds}`);
+    });
+
+    test('보유 현황: 이동평균 단가와 실현손익, 과다 매도 거부', () => {
+        const trades = [
+            { date: '2026-01-01', vehicle: 'krx', side: 'buy', grams: 10, price: 100000, fee: 0 },
+            { date: '2026-02-01', vehicle: 'krx', side: 'buy', grams: 10, price: 120000, fee: 0 },
+            { date: '2026-03-01', vehicle: 'krx', side: 'sell', grams: 5, price: 130000, fee: 1000 },
+            { date: '2026-04-01', vehicle: 'krx', side: 'sell', grams: 50, price: 130000, fee: 0 }
+        ];
+        const { pos, errors } = dom().positions(trades);
+        const p = pos.krx;
+        assert(near(p.grams, 15) && near(p.avg, 110000), `보유 ${p.grams}g 평단 ${p.avg}`);
+        assert(near(p.realized, 5 * 130000 - 1000 - 5 * 110000), `실현 ${p.realized}`);
+        assert(errors.length === 1, `오류 ${errors.length}`);
+    });
+
+    test('KRX 데이터가 없어도 시세 모델이 만들어진다', () => {
+        if (!root.GOLD_HISTORY) return;
+        const m = store().market({});
+        assert(m.goldKRW_g > 0, '원화 환산가 없음');
+        assert(m.krx === null || (m.krx.price > 0 && Number.isFinite(m.krx.premium)), 'krx 형식 오류');
+    });
+
     return T;
 })();
 

@@ -26,6 +26,7 @@ js/
   scoringRules.js          [사람] 채점 규칙 표, 프리셋 가중치, 시그널 구간 (채점 기준의 유일한 출처)
   dataStore.js             정의 + 히스토리 + 수동 입력 + 실시간 시세 → 화면용 모델
   scoringEngine.js         규칙 표로 지표·카테고리·종합 점수 계산
+  domestic.js              국내 투자 탭 (KRX·김치 프리미엄, 세후 비교, 보유 현황)
   apiService.js            브라우저에서 현재 금·은·환율 조회 ('현재 시세 동기화' 버튼)
   charts.js                Chart.js 차트 (모두 history.js 기반)
   app.js                   화면 컨트롤러
@@ -54,6 +55,7 @@ tests/
 | CFTC 공개 API | COMEX 금 선물 비상업 순포지션 | 주 | 불필요 |
 | gold-api.com / open.er-api.com | 현물 금·은, USD/KRW·CNY | 일 | 불필요 |
 | FRED API | 연준 금리, CPI, 근원 PCE, PPI, 실업률, 비농업 고용, M2 | 월 | `FRED_API_KEY` |
+| 공공데이터포털 (금융위원회_일반상품시세정보) | KRX 금현물 1Kg 종가(원/g) → 김치 프리미엄 | 일 (다음 영업일 13시 이후 제공) | `DATA_GO_KR_KEY` |
 | 수동 입력 | 중앙은행 매입(WGC), 중국·인도 수요, US Mint, LBMA, ISM, GPR | 월·분기 | — |
 
 ### GitHub Secret 등록
@@ -63,6 +65,19 @@ Settings → Secrets and variables → Actions → New repository secret
 | 이름 | 용도 |
 |---|---|
 | `FRED_API_KEY` | 월간 거시 지표 ([무료 발급](https://fredaccount.stlouisfed.org/apikeys)) |
+| `DATA_GO_KR_KEY` | KRX 금 시세 ([금융위원회_일반상품시세정보 활용 신청](https://www.data.go.kr/data/15094805/openapi.do), 승인 후 마이페이지의 일반 인증키. 인코딩/디코딩 키 모두 가능) |
+
+KRX 키를 등록한 뒤 첫 수집 로그(Actions → 실행 기록 → `[7/7]` 단계)에 `OK`가 보이면 정상입니다.
+실패하면 같은 줄에 원인(키 미등록, 응답 필드 이름 등)이 찍힙니다. 이 데이터는 공공누리 제4유형(비상업·변경금지)이므로 개인용으로만 쓰세요.
+
+---
+
+## 국내 투자 탭
+
+- **KRX 실거래가 · 김치 프리미엄**: KRX 1g 종가 ÷ (COMEX 전일 종가 × 당일 환율 ÷ 31.1035) − 1. 3% 이상이면 경고.
+- **원화 금값 분해**: 원화 금값 변화를 국제 금값 변화와 환율 변화로 나눠 봅니다.
+- **세후 수익 비교**: KRX 금현물 · 국내 금 ETF · 해외 금 ETF · 골드뱅킹 · 골드바. 수수료는 가정치(화면에서 수정), 세율은 2026-12 기준 일반 규정이라 투자 전 확인이 필요합니다.
+- **내 보유 현황**: 매매 기록 → 이동평균 단가, 평가·실현 손익, 목표 비중까지 남은 금액. **이 브라우저 localStorage에만 저장**되며 JSON 내보내기/가져오기로 백업합니다.
 
 ### 자동 갱신
 

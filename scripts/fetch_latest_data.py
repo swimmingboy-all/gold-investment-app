@@ -38,6 +38,7 @@ HISTORY_PATH = os.path.join(BASE_DIR, 'data', 'history.js')
 LATEST_PATH = os.path.join(BASE_DIR, 'data', 'latest.js')
 
 FRED_API_KEY = os.environ.get('FRED_API_KEY', '').strip()
+DATA_GO_KR_KEY = os.environ.get('DATA_GO_KR_KEY', '').strip()
 UA = {'User-Agent': 'Mozilla/5.0'}
 KST = datetime.timezone(datetime.timedelta(hours=9))
 
@@ -57,7 +58,7 @@ YAHOO_SYMBOLS = {
 DECIMALS = {
     'gold': 2, 'silver': 3, 'copper': 4, 'sp500': 2, 'dxy': 3, 'vix': 2, 'usdkrw': 2,
     'us10y_tips': 2, 'us10y_nominal': 2, 'us2y': 2, 'us3m': 2, 'etf_tons': 1,
-    'cot_net': 0,
+    'cot_net': 0, 'krx_gold_g': 0,
     'fed_funds': 2, 'unrate': 1, 'nfp_change': 0, 'm2': 1,
     'cpi_yoy': 2, 'core_pce_yoy': 2, 'ppi_yoy': 2,
 }
@@ -306,6 +307,80 @@ def collect_fred(monthly, today):
     return {'ok': ok, 'asOf': last_date_of(monthly, 'cpi_yoy'), 'note': f'{got}개 관측치' if ok else 'FRED 응답 없음'}
 
 # ════════════════════════════════════════════════
+# 5-2. KRX 금현물 종가 (공공데이터포털 금융위원회_일반상품시세정보, DATA_GO_KR_KEY 필요)
+#   데이터는 기준일 다음 영업일 13시 이후 제공 → 매일 실행 시 1~2 영업일 지연이 정상.
+#   응답 구조가 예상과 다르면 실제 필드 이름을 로그에 남긴다 (Actions 로그에서 확인).
+# ════════════════════════════════════════════════
+
+KRX_ENDPOINTS = [
+    'https://apis.data.go.kr/1160100/GetGeneralProductInfoService_V2/getGoldPriceInfo',
+    'https://apis.data.go.kr/1160100/service/GetGeneralProductInfoService/getGoldPriceInfo',
+]
+
+def krx_page(endpoint, params):
+    """(items, totalCount, error) 반환"""
+    key = DATA_GO_KR_KEY
+    key_part = 'serviceKey=' + (key if '%' in key else urllib.parse.quote(key, safe=''))  # 인코딩/디코딩 키 모두 허용
+    url = f"{endpoint}?{key_part}&{urllib.parse.urlencode({**params, 'resultType': 'json'})}"
+    raw = fetch_raw(url, timeout=30, retries=1, quiet=True)
+    if raw is None:
+        return None, 0, '응답 없음'
+    try:
+        data = json.loads(raw.decode('utf-8'))
+    except Exception:  # noqa: BLE001 — 키 오류 등은 XML로 옴
+        return None, 0, '비JSON 응답: ' + raw.decode('utf-8', 'replace')[:160].replace('\n', ' ')
+    try:
+        header, body = data['response']['header'], data['response']['body']
+    except (KeyError, TypeError):
+        return None, 0, f'예상과 다른 응답 구조: 최상위 키 {list(data)[:6]}'
+    if str(header.get('resultCode')) not in ('00', '0', '0000'):
+        return None, 0, f"resultCode={header.get('resultCode')} {header.get('resultMsg')}"
+    items = (body.get('items') or {}).get('item') or []
+    if isinstance(items, dict):
+        items = [items]
+    return items, int(body.get('totalCount') or 0), None
+
+def collect_krx(daily, today):
+    if not DATA_GO_KR_KEY:
+        return {'ok': False, 'note': 'DATA_GO_KR_KEY 없음 — KRX 금 시세·김치 프리미엄 미수집'}
+    backfill = count_col(daily, 'krx_gold_g') < 200
+    begin = (today - datetime.timedelta(days=365 * BACKFILL_YEARS if backfill else 30)).strftime('%Y%m%d')
+    errors = []  # 엔드포인트별 가장 구체적인 실패 원인
+    for endpoint in KRX_ENDPOINTS:
+        tag = endpoint.split('/')[-2]
+        got, names, page, rows_per, ep_err = 0, set(), 1, 1000, None
+        while True:
+            items, total, err = krx_page(endpoint, {'numOfRows': rows_per, 'pageNo': page, 'beginBasDt': begin})
+            if err:
+                ep_err = err
+                break
+            for it in items:
+                name = str(it.get('itmsNm', ''))
+                names.add(name)
+                if '1kg' not in name.lower():  # 미니금(100g) 제외, 1Kg 상품 종가 사용
+                    continue
+                try:
+                    d = str(it['basDt'])
+                    price = float(str(it['clpr']).replace(',', ''))
+                except (KeyError, ValueError):
+                    ep_err = f'필드 이름 확인 필요: {sorted(it.keys())}'
+                    continue
+                if not 30000 < price < 2000000:  # 원/g 범위 밖이면 단위가 다른 것
+                    ep_err = f'가격 단위 확인 필요: {name} {price}'
+                    continue
+                upsert(daily, f'{d[:4]}-{d[4:6]}-{d[6:8]}', 'krx_gold_g', price)
+                got += 1
+            if not items or page * rows_per >= total:
+                break
+            page += 1
+        if got:
+            return {'ok': True, 'asOf': last_date_of(daily, 'krx_gold_g'), 'note': f'{got}일치 ({tag})'}
+        if not ep_err:
+            ep_err = f'1Kg 상품을 찾지 못함. 종목명: {sorted(names)[:5]}' if names else '데이터 없음'
+        errors.append(f'{tag}: {ep_err}')
+    return {'ok': False, 'asOf': last_date_of(daily, 'krx_gold_g'), 'note': ' / '.join(errors)}
+
+# ════════════════════════════════════════════════
 # 6. 현물 시세 (현재값)
 # ════════════════════════════════════════════════
 
@@ -364,7 +439,7 @@ def main():
 
     # 1) Yahoo 일별 시세
     backfill_market = count_col(daily, 'gold') < 900
-    log(f"\n[1/6] Yahoo Finance 일별 시세 ({'5년 백필' if backfill_market else '최근 3개월 갱신'})")
+    log(f"\n[1/7] Yahoo Finance 일별 시세 ({'5년 백필' if backfill_market else '최근 3개월 갱신'})")
     gold_series = []
     ok_cols = []
     for col, sym in YAHOO_SYMBOLS.items():
@@ -385,7 +460,7 @@ def main():
     backfill_rates = count_col(daily, 'us10y_tips') < 900
     years = list(range(today.year - BACKFILL_YEARS, today.year + 1)) if backfill_rates else \
         ([today.year - 1, today.year] if today.month == 1 else [today.year])
-    log(f"\n[2/6] 미 재무부 금리 곡선 ({years[0]}~{years[-1]})")
+    log(f"\n[2/7] 미 재무부 금리 곡선 ({years[0]}~{years[-1]})")
     n_rates = 0
     for feed in TREASURY_FEEDS:
         for y in years:
@@ -402,7 +477,7 @@ def main():
 
     # 3) CFTC COT
     limit = 300 if len(weekly) < 200 else 12
-    log(f"\n[3/6] CFTC COMEX 금 선물 투기적 순포지션 (최근 {limit}주)")
+    log(f"\n[3/7] CFTC COMEX 금 선물 투기적 순포지션 (최근 {limit}주)")
     cot = fetch_cot(limit)
     for d, net in cot:
         upsert(weekly, d, 'cot_net', net)
@@ -411,7 +486,7 @@ def main():
         log(f"  [OK] {cot[-1][0]}: 순매수 {cot[-1][1]:,} 계약")
 
     # 4) 현물 시세
-    log("\n[4/6] 현물 금·은 시세 및 환율")
+    log("\n[4/7] 현물 금·은 시세 및 환율")
     spot = fetch_spot()
     prev_spot = old_latest.get('spot', {})
     spot_ok = 'gold' in spot and 'usdkrw' in spot
@@ -424,7 +499,7 @@ def main():
     log(f"  [{'OK' if spot_ok else 'WARN'}] {sources['spot']['note']}")
 
     # 5) ETF 보유량
-    log("\n[5/6] 금 ETF(GLD+IAU) 보유량")
+    log("\n[5/7] 금 ETF(GLD+IAU) 보유량")
     gold_ref = spot.get('gold') or (gold_series[-1][1] if gold_series else None)
     tons = fetch_etf_tons(gold_ref)
     upsert(daily, us_date, 'etf_tons', tons)
@@ -433,9 +508,14 @@ def main():
     log(f"  [{'OK' if tons else 'WARN'}] {sources['etf']['note']}")
 
     # 6) FRED 월간
-    log("\n[6/6] FRED 월간 거시 지표")
+    log("\n[6/7] FRED 월간 거시 지표")
     sources['fred'] = collect_fred(monthly, today)
     log(f"  [{'OK' if sources['fred']['ok'] else 'INFO'}] {sources['fred']['note']}")
+
+    # 7) KRX 금현물
+    log("\n[7/7] KRX 금현물 종가 (공공데이터포털)")
+    sources['krx'] = collect_krx(daily, today)
+    log(f"  [{'OK' if sources['krx']['ok'] else 'INFO'}] {sources['krx']['note']}")
 
     # 오래된 행 정리
     cutoff = (today - datetime.timedelta(days=365 * KEEP_YEARS)).isoformat()
@@ -445,13 +525,13 @@ def main():
 
     new_hist = {
         'daily': rows_to_table(daily, ['gold', 'silver', 'copper', 'sp500', 'dxy', 'vix', 'usdkrw',
-                                        'us10y_tips', 'us10y_nominal', 'us2y', 'us3m', 'etf_tons']),
+                                        'us10y_tips', 'us10y_nominal', 'us2y', 'us3m', 'etf_tons', 'krx_gold_g']),
         'weekly': rows_to_table(weekly, ['cot_net']),
         'monthly': rows_to_table(monthly, ['fed_funds', 'cpi_yoy', 'core_pce_yoy', 'ppi_yoy',
                                             'unrate', 'nfp_change', 'm2']),
     }
 
-    collected_any = any(s.get('ok') for k, s in sources.items() if k != 'fred')
+    collected_any = any(s.get('ok') for k, s in sources.items() if k not in ('fred', 'krx'))
     if not collected_any:
         log("\n[ERROR] 모든 원천 수집 실패 — 파일을 갱신하지 않습니다.")
         sys.exit(1)
