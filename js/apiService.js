@@ -1,311 +1,102 @@
 /**
- * apiService.js
- * 100% 무료, CORS 완벽 지원, 무제한 공용 엔드포인트 기반 실시간 시세 동기화 모듈
- * (API 키 불필요, 한국 브라우저/ISP 접속 완벽 호환, 8초 타임아웃 안전망 장착)
+ * apiService.js — 브라우저에서 현재 시세(금·은·환율)를 직접 조회하는 모듈 (키 불필요)
+ *
+ * 결과는 GoldStore.setLive() 로 넘기고 localStorage 에 저장한다.
+ * 저장된 값은 봇이 만든 data/latest.js 보다 새로울 때만 복원한다 (오래된 캐시가 최신 데이터를 덮지 않도록).
  */
 
-// 타임아웃 지원 안전 Fetch 헬퍼
 async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
     const controller = new AbortController();
     const id = setTimeout(() => controller.abort(), timeoutMs);
     try {
-        const response = await fetch(url, {
-            ...options,
-            signal: controller.signal
-        });
+        return await fetch(url, { ...options, signal: controller.signal });
+    } finally {
         clearTimeout(id);
-        return response;
-    } catch (error) {
-        clearTimeout(id);
-        throw error;
     }
 }
 
+async function firstOk(attempts) {
+    for (const [name, fn] of attempts) {
+        try {
+            const v = await fn();
+            if (v !== null && v !== undefined && Number.isFinite(v)) return { value: v, source: name };
+        } catch (e) {
+            console.warn(`[GoldApiService] ${name} 실패:`, e.message || e);
+        }
+    }
+    return null;
+}
+
+const getJson = async (url) => { const r = await fetchWithTimeout(url); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); };
+
 const GoldApiService = {
-    /**
-     * 1. 실시간 원/달러 환율 (USD/KRW) 조회
-     * 다중 엔드포인트 백업 적용 (Open Exchange Rates -> Frankfurter)
-     */
-    async fetchUsdKrw() {
-        // 1차 시도: Open Exchange Rates (CORS *, 무료, 실시간 갱신)
-        try {
-            const res = await fetchWithTimeout('https://open.er-api.com/v6/latest/USD');
-            if (res.ok) {
-                const data = await res.json();
-                if (data && data.rates && data.rates.KRW) {
-                    const rate = Math.round(data.rates.KRW * 10) / 10;
-                    return { success: true, rate };
-                }
-            }
-        } catch (e) {
-            console.warn('[GoldApiService] 1차 환율 API 실패, 백업 시도:', e);
-        }
+    STORAGE_KEY: 'gold_matrix_live_v2',
 
-        // 2차 백업: Frankfurter (유럽중앙은행 공식 연동)
-        try {
-            const res2 = await fetchWithTimeout('https://api.frankfurter.app/latest?from=USD&to=KRW');
-            if (res2.ok) {
-                const data2 = await res2.json();
-                if (data2 && data2.rates && data2.rates.KRW) {
-                    const rate = Math.round(data2.rates.KRW * 10) / 10;
-                    return { success: true, rate };
-                }
-            }
-        } catch (e) {
-            console.warn('[GoldApiService] 2차 환율 API 실패:', e);
-        }
-
-        return { success: false, rate: null };
-    },
-
-    /**
-     * 2. 실시간 국제 금 시세 (XAU/USD) 조회
-     * 다중 엔드포인트 백업 (gold-api.com -> goldprice.org -> alyawmgold -> coingecko)
-     */
-    async fetchLiveGoldPrice() {
-        // 1차 시도: gold-api.com (CORS *, 24시간 실시간 순수 XAU 시세)
-        try {
-            const res = await fetchWithTimeout('https://api.gold-api.com/price/XAU');
-            if (res.ok) {
-                const data = await res.json();
-                if (data && data.price && data.price > 1000) {
-                    return { success: true, goldUSD: Math.round(data.price * 100) / 100 };
-                }
-            }
-        } catch (e) {
-            console.warn('[GoldApiService] 1차 금 시세 API 실패, 2차 시도:', e);
-        }
-
-        // 2차 시도: data-asg.goldprice.org
-        try {
-            const res = await fetchWithTimeout('https://data-asg.goldprice.org/dbXRates/USD');
-            if (res.ok) {
-                const data = await res.json();
-                if (data && data.items && data.items.length > 0 && data.items[0].xauPrice) {
-                    const price = parseFloat(data.items[0].xauPrice);
-                    if (price > 1000) {
-                        return { success: true, goldUSD: Math.round(price * 100) / 100 };
-                    }
-                }
-            }
-        } catch (e) {
-            console.warn('[GoldApiService] 2차 금 시세 API 실패, 3차 시도:', e);
-        }
-
-        // 3차 시도: alyawmgold.com
-        try {
-            const res = await fetchWithTimeout('https://alyawmgold.com/api/v1/spot/latest?country=USD');
-            if (res.ok) {
-                const data = await res.json();
-                const price = parseFloat(data.price || data.gold_price || (data.data && data.data.price));
-                if (price > 1000) {
-                    return { success: true, goldUSD: Math.round(price * 100) / 100 };
-                }
-            }
-        } catch (e) {
-            console.warn('[GoldApiService] 3차 금 시세 API 실패, 4차 시도:', e);
-        }
-
-        // 4차 시도: CoinGecko (PAXG 1:1 금 페깅)
-        try {
-            const res = await fetchWithTimeout('https://api.coingecko.com/api/v3/simple/price?ids=pax-gold&vs_currencies=usd');
-            if (res.ok) {
-                const data = await res.json();
-                const p = data['pax-gold']?.usd;
-                if (p && p > 1000) {
-                    return { success: true, goldUSD: Math.round(p * 100) / 100 };
-                }
-            }
-        } catch (e) {
-            console.warn('[GoldApiService] 4차 금 시세 API 실패:', e);
-        }
-
-        return { success: false, goldUSD: null };
-    },
-
-    /**
-     * 3. 실시간 국제 은 시세 (XAG/USD) 조회 (금/은 비율 산출용)
-     */
-    async fetchLiveSilverPrice() {
-        // 1차 시도: gold-api.com XAG
-        try {
-            const res = await fetchWithTimeout('https://api.gold-api.com/price/XAG');
-            if (res.ok) {
-                const data = await res.json();
-                if (data && data.price && data.price > 10) {
-                    return { success: true, silverUSD: Math.round(data.price * 100) / 100 };
-                }
-            }
-        } catch (e) {
-            console.warn('[GoldApiService] 1차 은 시세 API 실패, 2차 시도:', e);
-        }
-
-        // 2차 시도: CoinGecko KAG (Kinesis Silver)
-        try {
-            const res = await fetchWithTimeout('https://api.coingecko.com/api/v3/simple/price?ids=kinesis-silver&vs_currencies=usd');
-            if (res.ok) {
-                const data = await res.json();
-                const p = data['kinesis-silver']?.usd;
-                if (p && p > 10) {
-                    return { success: true, silverUSD: Math.round(p * 100) / 100 };
-                }
-            }
-        } catch (e) {
-            console.warn('[GoldApiService] 2차 은 시세 API 실패:', e);
-        }
-
-        return { success: false, silverUSD: null };
-    },
-
-    /**
-     * 4. 전체 실시간 데이터 종합 동기화
-     * 원/달러 환율, 국제 금값, 국내 금값(g/돈), 금/은 비율을 원클릭으로 일괄 갱신
-     */
-    async syncAllLiveData() {
-        const results = {
-            updatedItems: [],
-            errors: []
-        };
-
-        // 병렬로 API 호출 진행
-        const [krwRes, goldRes, silverRes] = await Promise.allSettled([
-            this.fetchUsdKrw(),
-            this.fetchLiveGoldPrice(),
-            this.fetchLiveSilverPrice()
+    fetchUsdKrw() {
+        return firstOk([
+            ['open.er-api.com', async () => (await getJson('https://open.er-api.com/v6/latest/USD')).rates.KRW],
+            ['frankfurter.app', async () => (await getJson('https://api.frankfurter.app/latest?from=USD&to=KRW')).rates.KRW]
         ]);
-
-        // 1. 환율 반영
-        if (krwRes.status === 'fulfilled' && krwRes.value && krwRes.value.success) {
-            const newRate = krwRes.value.rate;
-            const prevRate = GOLD_DATA.meta.usdkrw;
-            GOLD_DATA.meta.usdkrw = newRate;
-
-            // 카테고리 데이터 내 indicator도 동기화
-            if (GOLD_DATA.categories && GOLD_DATA.categories.dollar) {
-                const usdkrwInd = GOLD_DATA.categories.dollar.indicators.find(i => i.id === 'usdkrw');
-                if (usdkrwInd) {
-                    usdkrwInd.prevValue = prevRate;
-                    usdkrwInd.currentValue = newRate;
-                    usdkrwInd.change = Math.round((newRate - prevRate) * 10) / 10;
-                }
-            }
-            results.updatedItems.push(`원/달러 환율: ${newRate.toLocaleString()}원`);
-        } else {
-            results.errors.push('원/달러 환율');
-        }
-
-        // 2. 금 시세 반영 & 국내 금값 재계산
-        if (goldRes.status === 'fulfilled' && goldRes.value && goldRes.value.success) {
-            const newGoldUSD = goldRes.value.goldUSD;
-            GOLD_DATA.meta.goldUSD = newGoldUSD;
-
-            // 국내 금값(1g, 돈당) 실시간 재계산: (국제금값 / 31.1034768g) * 환율
-            const krwPerGram = Math.round((newGoldUSD / 31.1034768) * GOLD_DATA.meta.usdkrw);
-            const krwPerDon = Math.round(krwPerGram * 3.75);
-            GOLD_DATA.meta.goldKRW_g = krwPerGram;
-            GOLD_DATA.meta.goldKRW_don = krwPerDon;
-
-            results.updatedItems.push(`국제 금 시세: $${newGoldUSD.toLocaleString()}/oz`);
-            results.updatedItems.push(`국내 금값: g당 ${krwPerGram.toLocaleString()}원 (돈당 ${krwPerDon.toLocaleString()}원)`);
-        } else {
-            results.errors.push('국제 금 시세');
-        }
-
-        // 3. 은 시세 기반 금/은 비율(Gold-Silver Ratio) 실시간 갱신
-        if (silverRes.status === 'fulfilled' && silverRes.value && silverRes.value.success) {
-            const silverUSD = silverRes.value.silverUSD;
-            const gsRatio = Math.round((GOLD_DATA.meta.goldUSD / silverUSD) * 10) / 10;
-            if (GOLD_DATA.categories && GOLD_DATA.categories.relativeValuation) {
-                const gsInd = GOLD_DATA.categories.relativeValuation.indicators.find(i => i.id === 'gold_silver_ratio');
-                if (gsInd) {
-                    gsInd.currentValue = gsRatio;
-                }
-            }
-            results.updatedItems.push(`실시간 금/은 비율: ${gsRatio}배 (은 $${silverUSD})`);
-        }
-
-        // 업데이트 일시 갱신 (초 단위 정밀 기록)
-        const now = new Date();
-        const pad = (n) => String(n).padStart(2, '0');
-        const timeStr = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())} (실시간 갱신됨)`;
-        GOLD_DATA.meta.updatedAt = timeStr;
-
-        // 동기화된 최신 시세를 브라우저에 영구 저장 (새로고침 시 유지)
-        this.saveToLocalStorage();
-
-        return results;
     },
 
-    /**
-     * 동기화된 실시간 시세를 브라우저 localStorage에 영구 보존
-     */
-    saveToLocalStorage() {
-        if (typeof localStorage === 'undefined') return;
-        try {
-            const dataToSave = {
-                meta: {
-                    goldUSD: GOLD_DATA.meta.goldUSD,
-                    goldKRW_g: GOLD_DATA.meta.goldKRW_g,
-                    goldKRW_don: GOLD_DATA.meta.goldKRW_don,
-                    usdkrw: GOLD_DATA.meta.usdkrw,
-                    ranges: GOLD_DATA.meta.ranges,
-                    updatedAt: GOLD_DATA.meta.updatedAt
-                },
-                savedAt: new Date().toISOString()
-            };
-            localStorage.setItem('gold_matrix_live_data', JSON.stringify(dataToSave));
-            console.log('[GoldApiService] 실시간 시세 데이터가 브라우저에 안전하게 저장되었습니다.');
-        } catch (e) {
-            console.warn('[GoldApiService] localStorage 저장 실패:', e);
-        }
+    fetchGold() {
+        const sane = (p) => (p > 1000 ? p : null);
+        return firstOk([
+            ['gold-api.com', async () => sane((await getJson('https://api.gold-api.com/price/XAU')).price)],
+            ['goldprice.org', async () => sane(parseFloat((await getJson('https://data-asg.goldprice.org/dbXRates/USD')).items[0].xauPrice))],
+            ['CoinGecko PAXG', async () => sane((await getJson('https://api.coingecko.com/api/v3/simple/price?ids=pax-gold&vs_currencies=usd'))['pax-gold'].usd)]
+        ]);
     },
 
-    /**
-     * 브라우저 시작 시 localStorage에 저장된 최근 동기화 시세를 복원
-     */
-    loadFromLocalStorage() {
-        if (typeof localStorage === 'undefined') return false;
+    fetchSilver() {
+        return firstOk([
+            ['gold-api.com', async () => { const p = (await getJson('https://api.gold-api.com/price/XAG')).price; return p > 5 ? p : null; }]
+        ]);
+    },
+
+    /** 금·은·환율을 병렬 조회해 GoldStore 에 반영. 반환: { updatedItems, errors } */
+    async syncAllLiveData() {
+        const [krw, gold, silver] = await Promise.all([this.fetchUsdKrw(), this.fetchGold(), this.fetchSilver()]);
+        const prev = GoldStore.getLive() || {};
+        const next = { ...prev, at: new Date().toISOString() };
+        const updatedItems = [], errors = [];
+
+        if (krw) { next.usdkrw = Math.round(krw.value * 100) / 100; updatedItems.push(`원/달러 ${next.usdkrw.toLocaleString()}원 (${krw.source})`); }
+        else errors.push('원/달러 환율');
+        if (gold) { next.gold = Math.round(gold.value * 100) / 100; updatedItems.push(`국제 금 $${next.gold.toLocaleString()}/oz (${gold.source})`); }
+        else errors.push('국제 금 시세');
+        if (silver) { next.silver = Math.round(silver.value * 1000) / 1000; updatedItems.push(`국제 은 $${next.silver} (${silver.source})`); }
+
+        if (updatedItems.length) {
+            GoldStore.setLive(next);
+            this.save(next);
+        }
+        return { updatedItems, errors };
+    },
+
+    save(live) {
+        try { localStorage.setItem(this.STORAGE_KEY, JSON.stringify(live)); } catch (e) { /* 저장 불가 환경 무시 */ }
+    },
+
+    /** 저장된 실시간 값이 봇 데이터보다 새로우면 복원. 복원했으면 true */
+    restore() {
         try {
-            const raw = localStorage.getItem('gold_matrix_live_data');
+            localStorage.removeItem('gold_matrix_live_data'); // 구버전 키 정리
+            const raw = localStorage.getItem(this.STORAGE_KEY);
             if (!raw) return false;
             const saved = JSON.parse(raw);
-            if (!saved || !saved.meta) return false;
-
-            // meta 복원
-            if (saved.meta.goldUSD) GOLD_DATA.meta.goldUSD = saved.meta.goldUSD;
-            if (saved.meta.goldKRW_g) GOLD_DATA.meta.goldKRW_g = saved.meta.goldKRW_g;
-            if (saved.meta.goldKRW_don) GOLD_DATA.meta.goldKRW_don = saved.meta.goldKRW_don;
-            if (saved.meta.usdkrw) {
-                GOLD_DATA.meta.usdkrw = saved.meta.usdkrw;
-                if (GOLD_DATA.categories && GOLD_DATA.categories.dollar) {
-                    const usdkrwInd = GOLD_DATA.categories.dollar.indicators.find(i => i.id === 'usdkrw');
-                    if (usdkrwInd) {
-                        usdkrwInd.currentValue = saved.meta.usdkrw;
-                    }
-                }
+            const botAt = Date.parse((window.GOLD_LATEST && GOLD_LATEST.spot && GOLD_LATEST.spot.asOf) || 0) || 0;
+            if (!saved.at || Date.parse(saved.at) <= botAt) {
+                localStorage.removeItem(this.STORAGE_KEY);
+                return false;
             }
-            if (saved.meta.ranges) {
-                GOLD_DATA.meta.ranges = saved.meta.ranges;
-            }
-            if (saved.meta.updatedAt) {
-                GOLD_DATA.meta.updatedAt = saved.meta.updatedAt.includes('저장됨') 
-                    ? saved.meta.updatedAt 
-                    : `${saved.meta.updatedAt} (저장된 시세)`;
-            }
-
-            console.log('[GoldApiService] 저장된 최근 시세를 복원했습니다:', saved.meta);
+            GoldStore.setLive(saved);
             return true;
         } catch (e) {
-            console.warn('[GoldApiService] localStorage 복원 실패:', e);
             return false;
         }
     }
 };
 
-// 브라우저 window 객체 및 Node 환경 지원
-if (typeof window !== 'undefined') {
-    window.GoldApiService = GoldApiService;
-}
-if (typeof module !== 'undefined' && module.exports) {
-    module.exports = GoldApiService;
-}
+if (typeof window !== 'undefined') window.GoldApiService = GoldApiService;
+if (typeof module !== 'undefined' && module.exports) module.exports = GoldApiService;

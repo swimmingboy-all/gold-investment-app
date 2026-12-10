@@ -6,6 +6,12 @@ on:
     # (금요일 종가가 월요일까지 미뤄지지 않도록 토요일 실행 포함)
     - cron: '30 0 * * 2-6'
   workflow_dispatch: # GitHub 웹에서 버튼 클릭으로 언제든 수동 즉시 실행 가능
+  push:
+    paths:
+      - 'js/**'
+      - 'data/manual_inputs.js'
+      - 'tests/**'
+      - 'scripts/**'
 
 permissions:
   contents: write
@@ -27,30 +33,31 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: 최신 금 시세 및 거시경제 지표 수집
+      - name: Node 환경 설정
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 코드 테스트 (수집 전)
+        run: node tests/run.js
+
+      - name: 데이터 수집 (data/history.js, data/latest.js 생성)
+        if: github.event_name != 'push'
         env:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           PYTHONIOENCODING: utf-8
-        run: |
-          python scripts/fetch_latest_data.py
+        run: python scripts/fetch_latest_data.py
 
-      - name: 데이터 파일 구조 검증 (브라우저와 같은 방식으로 로드)
-        run: |
-          node -e "
-            const d = require('./js/indicatorsData.js');
-            const need = ['realRate','dollar','supplyDemand','inflation','macroLabor','riskSentiment','relativeValuation'];
-            const missing = need.filter(k => !d.categories || !d.categories[k] || !Array.isArray(d.categories[k].indicators) || d.categories[k].indicators.length === 0);
-            if (missing.length) { console.error('누락된 카테고리:', missing); process.exit(1); }
-            if (!d.meta || !(d.meta.goldUSD > 0) || !d.meta.ranges) { console.error('meta 블록 손상'); process.exit(1); }
-            const n = need.reduce((s, k) => s + d.categories[k].indicators.length, 0);
-            console.log('OK: 카테고리 ' + need.length + '개, 지표 ' + n + '개, 금 \$' + d.meta.goldUSD);
-          "
+      - name: 수집 결과 검증 (브라우저와 같은 방식으로 로드해 테스트)
+        if: github.event_name != 'push'
+        run: node tests/run.js
 
       - name: 변경 사항 커밋 및 푸시
+        if: github.event_name != 'push'
         run: |
           git config --global user.name 'github-actions[bot]'
           git config --global user.email 'github-actions[bot]@users.noreply.github.com'
-          git add js/indicatorsData.js
+          git add data/history.js data/latest.js
           if git diff --staged --quiet; then
             echo "변경된 데이터가 없습니다."
           else

@@ -1,975 +1,589 @@
 /**
- * app.js
- * 메인 애플리케이션 컨트롤러
+ * app.js — 화면 컨트롤러
+ *
+ * 모든 숫자·점수·문구는 GoldStore.build() 모델과 GoldScoringEngine.evaluate() 결과에서만 만든다.
+ * (화면에 직접 적어 둔 숫자가 없으므로 데이터와 설명이 어긋나지 않는다.)
  */
 
-document.addEventListener('DOMContentLoaded', () => {
-    App.init();
-});
+document.addEventListener('DOMContentLoaded', () => App.init());
 
-// 안전한 DOM 텍스트 설정 헬퍼
-function setSafeText(id, text) {
-    const el = document.getElementById(id);
-    if (el) el.textContent = text;
-}
-function setSafeHtml(id, html) {
-    const el = document.getElementById(id);
-    if (el) el.innerHTML = html;
-}
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const U = GoldStore.util;
+const fmtN = (v, d = 0) => U.fmt(v, d);
+const signed = (v, d = 1) => (v === null || v === undefined || !Number.isFinite(v) ? '-' : U.signed(v, d));
+const setText = (id, t) => { const el = $(id); if (el) el.textContent = t; };
+
+const SIMS = [
+    { id: 'us10y_tips', label: '10년 TIPS 실질금리', min: 0, max: 3.5, step: 0.05, fmt: (v) => v.toFixed(2) + '%', ends: ['0%', '3.5%'] },
+    { id: 'dxy', label: '달러 인덱스 (DXY)', min: 90, max: 115, step: 0.5, fmt: (v) => v.toFixed(1), ends: ['90', '115'] },
+    { id: 'central_bank_net_buys', label: '중앙은행 분기 순매입', min: 0, max: 450, step: 10, fmt: (v) => Math.round(v) + '톤', ends: ['0톤', '450톤'] },
+    { id: 'usdkrw', label: '원/달러 환율 — 점수 미반영, 원화 금값만', min: 1100, max: 1600, step: 5, fmt: (v) => Math.round(v).toLocaleString() + '원', ends: ['1,100원', '1,600원'] }
+];
+const PERIODS = [['3m', '3개월'], ['1y', '1년'], ['3y', '3년'], ['5y', '5년']];
+const SIGNAL_ORDER = ['STRONG_BUY', 'BUY', 'HOLD', 'SELL', 'STRONG_SELL'];
+const STATUS = {
+    ok: null,
+    stale: { text: '오래됨 · 점수 제외', cls: 'border-amber-500/40 text-amber-300 bg-amber-500/10' },
+    insufficient: { text: '비교 데이터 부족 · 점수 제외', cls: 'border-slate-500/40 text-slate-300 bg-slate-500/10' },
+    missing: { text: '데이터 없음', cls: 'border-slate-500/40 text-slate-400 bg-slate-500/10' },
+    display: { text: '표시 전용', cls: 'border-cyan-500/40 text-cyan-300 bg-cyan-500/10' }
+};
 
 const App = {
-    currentTab: 'summary',
-    currentPreset: 'balanced',
-    currentWeights: null,
-    overrideValues: {},
+    tab: 'summary',
+    preset: 'balanced',
+    overrides: {},
+    period: { trend: '5y', category: '1y' },
+    model: null,
+    result: null,
+    market: null,
+    trendCache: {},
 
     init() {
-        // 로컬스토리지에 저장된 최근 동기화 시세가 있으면 먼저 복원
-        const api = window.GoldApiService || (typeof GoldApiService !== 'undefined' ? GoldApiService : null);
-        if (api && api.loadFromLocalStorage) {
-            api.loadFromLocalStorage();
-        }
-
-        this.currentWeights = { ...GoldScoringEngine.presets.balanced.weights };
-        this.syncSimulatorSliders();
+        GoldApiService.restore();
+        this.buildControls();
         this.bindEvents();
+        this.recompute();
         this.renderAll();
-        // Lucide icons 렌더링
-        if (window.lucide) {
-            lucide.createIcons();
-        }
+        this.fitTabBar();
+        window.addEventListener('resize', () => this.fitTabBar());
+        const fromHash = location.hash.slice(1);
+        this.switchTab(this.isTab(fromHash) ? fromHash : 'summary', { scroll: false });
+        if (window.lucide) lucide.createIcons();
     },
 
-    /**
-     * What-If 시뮬레이터 슬라이더를 수집된 실제 기준 데이터(GOLD_DATA)와 일치시킴
-     */
-    syncSimulatorSliders() {
-        const meta = GOLD_DATA.meta;
-        const tipsSlider = document.getElementById('sim-tips');
-        const dxySlider = document.getElementById('sim-dxy');
-        const usdkrwSlider = document.getElementById('sim-usdkrw');
-        const cbSlider = document.getElementById('sim-cb');
+    isTab(t) { return t === 'summary' || t === 'calendar' || GOLD_DEFS.categories.some(c => c.id === t); },
+    weights() { return GOLD_RULES.presets[this.preset].weights; },
 
-        // 1. 실시간 10Y TIPS 실질금리 동기화
-        const currentTips = (meta && meta.us10yTips !== undefined) ? meta.us10yTips : 2.05;
-        if (tipsSlider) {
-            tipsSlider.value = currentTips;
-            setSafeText('sim-tips-val', currentTips.toFixed(2) + '%');
-        }
-
-        // 2. DXY 달러 인덱스 동기화
-        const currentDxy = (meta && meta.dxy !== undefined) ? meta.dxy : 104.2;
-        if (dxySlider) {
-            dxySlider.value = currentDxy;
-            setSafeText('sim-dxy-val', currentDxy.toFixed(1));
-        }
-
-        // 3. 원/달러 환율 동기화
-        const currentUsdkrw = (meta && meta.usdkrw !== undefined) ? Math.round(meta.usdkrw) : 1388;
-        if (usdkrwSlider) {
-            usdkrwSlider.value = currentUsdkrw;
-            setSafeText('sim-usdkrw-val', currentUsdkrw.toLocaleString() + '원');
-        }
-
-        // 4. 중앙은행 순매입량 동기화
-        const cbInd = GOLD_DATA.categories?.supplyDemand?.indicators?.find(i => i.id === 'central_bank_net_buys');
-        const currentCb = cbInd ? cbInd.currentValue : 290;
-        if (cbSlider) {
-            cbSlider.value = currentCb;
-            setSafeText('sim-cb-val', currentCb + '톤');
-        }
-    },
-
-    bindEvents() {
-        // 실시간 시세 동기화 버튼 이벤트
-        const syncBtn = document.getElementById('sync-live-data-btn');
-        if (syncBtn) {
-            syncBtn.addEventListener('click', () => {
-                this.triggerLiveSync(true);
-            });
-        }
-
-        // 탭 전환 이벤트
-        document.querySelectorAll('.tab-btn').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                const targetTab = e.currentTarget.dataset.tab;
-                this.switchTab(targetTab);
-            });
-        });
-
-        // 가중치 프리셋 버튼 이벤트
-        document.querySelectorAll('.preset-btn').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                const presetKey = e.currentTarget.dataset.preset;
-                this.applyPreset(presetKey);
-            });
-        });
-
-        // What-If 시뮬레이터 슬라이더 이벤트
-        const tipsSlider = document.getElementById('sim-tips');
-        if (tipsSlider) {
-            tipsSlider.addEventListener('input', (e) => {
-                const val = parseFloat(e.target.value);
-                setSafeText('sim-tips-val', val.toFixed(2) + '%');
-                this.overrideValues['us10y_tips'] = val;
-                this.renderScoreAndSignal();
-            });
-        }
-
-        const dxySlider = document.getElementById('sim-dxy');
-        if (dxySlider) {
-            dxySlider.addEventListener('input', (e) => {
-                const val = parseFloat(e.target.value);
-                setSafeText('sim-dxy-val', val.toFixed(1));
-                this.overrideValues['dxy'] = val;
-                this.renderScoreAndSignal();
-            });
-        }
-
-        const usdkrwSlider = document.getElementById('sim-usdkrw');
-        if (usdkrwSlider) {
-            usdkrwSlider.addEventListener('input', (e) => {
-                const val = parseFloat(e.target.value);
-                setSafeText('sim-usdkrw-val', val.toLocaleString() + '원');
-                this.overrideValues['usdkrw'] = val;
-                this.renderScoreAndSignal();
-            });
-        }
-
-        const cbSlider = document.getElementById('sim-cb');
-        if (cbSlider) {
-            cbSlider.addEventListener('input', (e) => {
-                const val = parseInt(e.target.value);
-                setSafeText('sim-cb-val', val + '톤');
-                this.overrideValues['central_bank_net_buys'] = val;
-                this.renderScoreAndSignal();
-            });
-        }
-
-        // 시뮬레이터 초기화 버튼
-        const resetSimBtn = document.getElementById('reset-sim-btn');
-        if (resetSimBtn) {
-            resetSimBtn.addEventListener('click', () => {
-                this.overrideValues = {};
-                this.syncSimulatorSliders();
-                this.renderScoreAndSignal();
-            });
-        }
-
-        // 투자 메모 로컬 저장
-        const notesArea = document.getElementById('user-investment-notes');
-        if (notesArea) {
-            notesArea.value = localStorage.getItem('gold_app_notes') || '';
-            notesArea.addEventListener('input', (e) => {
-                localStorage.setItem('gold_app_notes', e.target.value);
-            });
-        }
-
-        // 인쇄 및 보고서 다운로드 버튼
-        const printBtn = document.getElementById('print-report-btn');
-        if (printBtn) {
-            printBtn.addEventListener('click', () => {
-                window.print();
-            });
-        }
+    recompute() {
+        this.model = GoldStore.build({ overrides: this.overrides, withSpark: true });
+        this.result = GoldScoringEngine.evaluate(this.model.records, this.weights());
+        this.market = GoldStore.market(this.overrides);
     },
 
     renderAll() {
-        try { this.renderTicker(); } catch (e) { console.error('renderTicker error:', e); }
-        try { this.renderGoldPriceRanges(); } catch (e) { console.error('renderGoldPriceRanges error:', e); }
-        try { this.renderScoreAndSignal(); } catch (e) { console.error('renderScoreAndSignal error:', e); }
-        try { this.renderSummaryMatrix(); } catch (e) { console.error('renderSummaryMatrix error:', e); }
-        try { this.renderCategoryCards(); } catch (e) { console.error('renderCategoryCards error:', e); }
-        try { this.renderCalendarAndTips(); } catch (e) { console.error('renderCalendarAndTips error:', e); }
+        const steps = ['renderTicker', 'renderRanges', 'renderScore', 'renderTrend', 'renderDataStatus', 'renderCalendar'];
+        steps.forEach(fn => { try { this[fn](); } catch (e) { console.error(fn, e); } });
     },
 
-    /**
-     * 최근 3개월 / 6개월 / 1년간 최고·최저 금값 대비 % 수준 및 레인지 위치 렌더링
-     */
-    renderGoldPriceRanges() {
-        const grid = document.getElementById('gold-price-ranges-grid');
-        if (!grid) return;
+    // ───────── 컨트롤 생성 & 이벤트 ─────────
+    buildControls() {
+        $('preset-buttons').innerHTML = Object.entries(GOLD_RULES.presets).map(([k, p]) =>
+            `<button class="preset-btn${k === this.preset ? ' active' : ''}" data-preset="${k}">${esc(p.name)}</button>`).join('');
+        setText('active-preset-desc', GOLD_RULES.presets[this.preset].description);
 
-        const meta = GOLD_DATA.meta;
-        const currGold = meta.goldUSD || 3655.0;
-        const currentEl = document.getElementById('range-current-gold');
-        if (currentEl) currentEl.textContent = `$${currGold.toLocaleString()}/oz`;
+        document.querySelectorAll('.period-filter').forEach(box => {
+            const scope = box.dataset.scope;
+            box.innerHTML = PERIODS.map(([k, l]) => `<button class="period-btn${this.period[scope] === k ? ' active' : ''}" data-period="${k}">${l}</button>`).join('');
+        });
 
-        const ranges = meta.ranges || {
-            "3m": { high: 4558.5, low: 3425.2 },
-            "6m": { high: 4755.0, low: 3425.2 },
-            "1y": { high: 5586.2, low: 3425.2 }
-        };
-
-        const round = (num, dec) => Math.round(num * Math.pow(10, dec)) / Math.pow(10, dec);
-
-        const periods = [
-            { key: "3m", label: "최근 3개월 (3M)", badge: "단기 레인지" },
-            { key: "6m", label: "최근 6개월 (6M)", badge: "중기 레인지" },
-            { key: "1y", label: "최근 1년간 (1Y)", badge: "장기 52주 레인지" }
-        ];
-
-        grid.innerHTML = periods.map(p => {
-            const r = ranges[p.key] || { high: 4000, low: 3000 };
-            const high = r.high;
-            const low = r.low;
-
-            // 실시간 재계산
-            const vsHigh = round(((currGold / high) - 1) * 100, 1);
-            const vsLow = round(((currGold / low) - 1) * 100, 1);
-            let pos = round(((currGold - low) / (high - low)) * 100, 1);
-            if (pos < 0) pos = 0;
-            if (pos > 100) pos = 100;
-
-            // 레인지 위치 판정
-            let posLabel = "중간 중립권";
-            let posColor = "text-amber-400";
-            let barColor = "bg-amber-400";
-            if (pos <= 25) {
-                posLabel = "저점 바닥권 (매수 유망)";
-                posColor = "text-emerald-400";
-                barColor = "bg-emerald-400";
-            } else if (pos <= 45) {
-                posLabel = "중하단 눌림목";
-                posColor = "text-emerald-300";
-                barColor = "bg-emerald-500";
-            } else if (pos >= 75) {
-                posLabel = "고점 과열권 (차익실현 경계)";
-                posColor = "text-rose-400";
-                barColor = "bg-rose-500";
-            }
-
-            return `
-                <div class="bg-slate-900/90 p-3.5 rounded-xl border border-slate-800 hover:border-amber-500/30 transition flex flex-col justify-between shadow-inner">
-                    <div>
-                        <div class="flex items-center justify-between mb-2 pb-1.5 border-b border-slate-800/80">
-                            <span class="text-xs font-bold text-white tracking-tight">
-                                ${p.label}
-                            </span>
-                            <span class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700/60 font-medium">
-                                ${p.badge}
-                            </span>
-                        </div>
-
-                        <!-- 최고가 & 최저가 -->
-                        <div class="grid grid-cols-2 gap-2 text-xs mb-3">
-                            <div class="bg-slate-800/50 p-2 rounded-lg border border-slate-700/40">
-                                <span class="text-[10px] text-slate-400 block mb-0.5">기간 최저가</span>
-                                <strong class="text-emerald-400 font-bold font-mono text-xs">$${low.toLocaleString()}</strong>
-                                <span class="text-[10px] text-emerald-400 block mt-0.5 font-semibold">최저 대비 +${vsLow}%</span>
-                            </div>
-                            <div class="bg-slate-800/50 p-2 rounded-lg border border-slate-700/40">
-                                <span class="text-[10px] text-slate-400 block mb-0.5">기간 최고가</span>
-                                <strong class="text-rose-400 font-bold font-mono text-xs">$${high.toLocaleString()}</strong>
-                                <span class="text-[10px] text-rose-400 block mt-0.5 font-semibold">최고 대비 ${vsHigh}%</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- 레인지 내 현재 위치 프로그레스 바 -->
-                    <div class="pt-2 border-t border-slate-800/60">
-                        <div class="flex justify-between items-center text-[11px] mb-1">
-                            <span class="text-slate-400">레인지 위치:</span>
-                            <strong class="${posColor} font-bold font-mono">${pos}% <span class="text-[10px] font-medium text-slate-400">(${posLabel})</span></strong>
-                        </div>
-                        <div class="w-full bg-slate-800/80 h-2 rounded-full overflow-hidden p-0.5 border border-slate-700/50">
-                            <div class="${barColor} h-full rounded-full transition-all duration-700" style="width: ${pos}%"></div>
-                        </div>
-                    </div>
+        $('sim-sliders').innerHTML = SIMS.map(s => `
+            <div class="bg-slate-900/70 p-3 rounded-xl border border-slate-800">
+                <div class="flex justify-between mb-1.5 gap-2">
+                    <label for="sim-${s.id}" class="text-slate-300 font-medium">${esc(s.label)}</label>
+                    <strong class="text-amber-300 font-mono shrink-0" id="sim-${s.id}-val">-</strong>
                 </div>
-            `;
-        }).join('');
+                <input type="range" id="sim-${s.id}" data-sim="${s.id}" min="${s.min}" max="${s.max}" step="${s.step}" class="w-full accent-amber-500 cursor-pointer">
+                <div class="flex justify-between text-[10px] text-slate-500 mt-1"><span>${s.ends[0]}</span><span id="sim-${s.id}-base"></span><span>${s.ends[1]}</span></div>
+            </div>`).join('');
+        this.syncSliders();
+
+        const notes = $('user-investment-notes');
+        if (notes) notes.value = localStorage.getItem('gold_app_notes') || '';
     },
 
+    baseValue(id) {
+        if (id === 'usdkrw') return GoldStore.market({}).usdkrw;
+        const r = GoldStore.build({}).byId[id];
+        return r ? r.value : null;
+    },
+
+    syncSliders() {
+        SIMS.forEach(s => {
+            const el = $(`sim-${s.id}`);
+            const base = this.baseValue(s.id);
+            const v = this.overrides[s.id] !== undefined ? this.overrides[s.id] : base;
+            if (v === null || v === undefined) { el.disabled = true; setText(`sim-${s.id}-val`, '데이터 없음'); return; }
+            el.value = v;
+            setText(`sim-${s.id}-val`, s.fmt(v));
+            setText(`sim-${s.id}-base`, `현재 ${s.fmt(base)}`);
+        });
+    },
+
+    bindEvents() {
+        $('sync-live-data-btn').addEventListener('click', () => this.triggerLiveSync());
+        $('print-report-btn').addEventListener('click', () => window.print());
+        $('reset-sim-btn').addEventListener('click', () => { this.overrides = {}; this.syncSliders(); this.onDataChange(); });
+
+        document.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', (e) => this.switchTab(e.currentTarget.dataset.tab)));
+        $('preset-buttons').addEventListener('click', (e) => { const b = e.target.closest('.preset-btn'); if (b) this.applyPreset(b.dataset.preset); });
+        document.querySelectorAll('.period-filter').forEach(box => box.addEventListener('click', (e) => {
+            const b = e.target.closest('.period-btn'); if (!b) return;
+            const scope = box.dataset.scope;
+            this.period[scope] = b.dataset.period;
+            box.querySelectorAll('.period-btn').forEach(x => x.classList.toggle('active', x === b));
+            if (scope === 'trend') this.renderTrend(); else this.renderCategory(this.tab);
+        }));
+        $('sim-sliders').addEventListener('input', (e) => {
+            const id = e.target.dataset.sim; if (!id) return;
+            const v = parseFloat(e.target.value);
+            this.overrides[id] = v;
+            setText(`sim-${id}-val`, SIMS.find(s => s.id === id).fmt(v));
+            this.onDataChange();
+        });
+        $('user-investment-notes').addEventListener('input', (e) => localStorage.setItem('gold_app_notes', e.target.value));
+        $('summary-matrix-grid').addEventListener('click', (e) => { const c = e.target.closest('[data-goto]'); if (c) this.switchTab(c.dataset.goto); });
+    },
+
+    /** 시뮬레이터·실시간 시세 변경 시: 다시 계산하고 영향받는 부분만 다시 그림 */
+    onDataChange() {
+        this.recompute();
+        this.renderTicker();
+        this.renderRanges();
+        this.renderScore();
+    },
+
+    fitTabBar() {
+        const h = $('app-header'), nav = $('tab-nav');
+        if (h && nav) nav.style.top = h.offsetHeight + 'px';
+    },
+
+    // ───────── 헤더 ─────────
     renderTicker() {
-        const meta = GOLD_DATA.meta;
-        setSafeText('ticker-gold-usd', `$${meta.goldUSD.toLocaleString()}`);
-        setSafeText('ticker-gold-krw-g', `${meta.goldKRW_g.toLocaleString()}원`);
-        setSafeText('ticker-gold-krw-don', `${meta.goldKRW_don.toLocaleString()}원`);
-        setSafeText('ticker-usdkrw', `${meta.usdkrw.toLocaleString()}원`);
-        setSafeText('ticker-dxy', meta.dxy.toFixed(2));
-        setSafeText('ticker-us10y', `${meta.us10y}%`);
-        setSafeText('ticker-tips', `${meta.us10yTips}%`);
-        setSafeText('header-last-updated', meta.updatedAt);
-        setSafeText('ticker-updated-at', meta.updatedAt);
+        const m = this.market;
+        setText('ticker-gold-usd', m.gold ? `$${fmtN(m.gold, 2)}` : '-');
+        setText('ticker-gold-krw-g', m.goldKRW_g ? `${fmtN(m.goldKRW_g)}원` : '-');
+        setText('ticker-gold-krw-don', m.goldKRW_don ? `${fmtN(m.goldKRW_don)}원` : '-');
+        setText('ticker-usdkrw', m.usdkrw ? `${fmtN(m.usdkrw, 1)}원` : '-');
+        setText('ticker-dxy', m.dxy ? fmtN(m.dxy, 2) : '-');
+        setText('ticker-us10y', m.us10y !== null ? `${fmtN(m.us10y, 2)}%` : '-');
+        setText('ticker-tips', m.us10yTips !== null ? `${fmtN(m.us10yTips, 2)}%` : '-');
+
+        let label = m.updatedAtKst ? m.updatedAtKst.replace(' KST', '') : '없음';
+        if (m.priceSource === 'live' && m.priceAt) {
+            const t = new Date(m.priceAt);
+            label = `실시간 ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+        }
+        setText('header-last-updated', label);
+        const ageH = m.generatedAt ? (Date.now() - Date.parse(m.generatedAt)) / 3600000 : Infinity;
+        const dot = $('freshness-dot');
+        dot.className = `relative inline-flex rounded-full h-2 w-2 ${ageH < 96 ? 'bg-emerald-500' : 'bg-amber-500'}`;
+        dot.parentElement.title = ageH < 96 ? '봇 데이터가 최신입니다' : `봇 데이터가 ${Math.round(ageH / 24)}일 전 것입니다 — GitHub Actions 상태를 확인하세요`;
     },
 
-    renderScoreAndSignal() {
-        const result = GoldScoringEngine.calculateScore(this.currentWeights, this.overrideValues);
-        const { finalScore, signal, categoryScores, bullishDrivers, bearishRisks, actionPlan } = result;
-
-        // 점수 및 신호 텍스트
-        const scoreEl = document.getElementById('final-score-display');
-        if (scoreEl) {
-            scoreEl.textContent = (finalScore > 0 ? '+' : '') + finalScore;
-            scoreEl.className = `text-5xl font-black ${finalScore >= 20 ? 'text-emerald-400' : (finalScore <= -20 ? 'text-rose-400' : 'text-amber-400')}`;
-        }
-
-        const signalBadge = document.getElementById('signal-badge');
-        if (signalBadge) {
-            signalBadge.className = `inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-bold border ${signal.badgeClass}`;
-            signalBadge.innerHTML = `<i data-lucide="${signal.icon}" class="w-4 h-4"></i> ${signal.korean}`;
-        }
-
-        setSafeText('signal-summary', signal.summary);
-        setSafeText('signal-recommendation', signal.recommendation);
-
-        // 게이지 바늘 회전 (-100 -> -90deg, 0 -> 0deg, +100 -> +90deg)
-        const needle = document.getElementById('gauge-needle');
-        if (needle) {
-            const deg = (finalScore / 100) * 90;
-            needle.style.transform = `rotate(${deg}deg)`;
-        }
-
-        // 핵심 호재 드라이버 렌더링
-        const bullishList = document.getElementById('bullish-drivers-list');
-        if (bullishList) {
-            bullishList.innerHTML = bullishDrivers.map(d => `
-                <li class="flex items-start gap-2.5 text-xs text-slate-300">
-                    <span class="inline-flex items-center justify-center w-4 h-4 rounded bg-emerald-500/20 text-emerald-400 shrink-0 mt-0.5 font-bold">+</span>
-                    <div>
-                        <strong class="text-white">${d.name}</strong> (${d.currentValue}${d.unit})
-                        <p class="text-slate-400 mt-0.5">${d.explanation}</p>
-                    </div>
-                </li>
-            `).join('');
-        }
-
-        // 핵심 리스크 요인 렌더링
-        const bearishList = document.getElementById('bearish-risks-list');
-        if (bearishList) {
-            if (bearishRisks.length > 0) {
-                bearishList.innerHTML = bearishRisks.map(d => `
-                    <li class="flex items-start gap-2.5 text-xs text-slate-300">
-                        <span class="inline-flex items-center justify-center w-4 h-4 rounded bg-rose-500/20 text-rose-400 shrink-0 mt-0.5 font-bold">-</span>
-                        <div>
-                            <strong class="text-white">${d.name}</strong> (${d.currentValue}${d.unit})
-                            <p class="text-slate-400 mt-0.5">${d.explanation}</p>
-                        </div>
-                    </li>
-                `).join('');
-            } else {
-                bearishList.innerHTML = `<li class="text-xs text-slate-400">현재 단기 급등에 따른 차익실현 매물 외에 중대한 거시적 악재는 제한적입니다.</li>`;
-            }
-        }
-
-        // 전략 액션 플랜
-        setSafeText('target-allocation-text', actionPlan.targetAllocation);
-        setSafeHtml('domestic-strategy-text', actionPlan.domesticStrategy);
-        setSafeText('timing-advice-text', actionPlan.timingAdvice);
-
-        // 레이더 차트 갱신
-        GoldCharts.initRadarChart('radar-chart-canvas', categoryScores);
-
-        // 전체 요약 매트릭스 카드 갱신
-        try { this.renderSummaryMatrix(); } catch (e) { console.error('renderSummaryMatrix error:', e); }
-
-        // 아이콘 리프레시
-        if (window.lucide) lucide.createIcons();
-    },
-
-    /**
-     * 메인 대시보드 8대 핵심 카테고리 요약 매트릭스 카드 동적 렌더링
-     */
-    renderSummaryMatrix() {
-        const grid = document.getElementById('summary-matrix-grid');
-        if (!grid) return;
-
-        const meta = GOLD_DATA.meta;
-        const scoring = GoldScoringEngine.calculateScore(this.currentWeights, this.overrideValues);
-        const catScores = scoring.categoryScores;
-
-        // 8대 핵심 카드 데이터 정의 (실제 수집 데이터 기반 동적 생성)
-        const currentTips = this.overrideValues['us10y_tips'] !== undefined ? this.overrideValues['us10y_tips'] : (meta.us10yTips || 2.05);
-        const currentDxy = this.overrideValues['dxy'] !== undefined ? this.overrideValues['dxy'] : (meta.dxy || 104.2);
-        const currentUsdkrw = this.overrideValues['usdkrw'] !== undefined ? this.overrideValues['usdkrw'] : (meta.usdkrw || 1388);
-        const currentCb = this.overrideValues['central_bank_net_buys'] !== undefined ? this.overrideValues['central_bank_net_buys'] : 290;
-
-        const cardsData = [
-            {
-                tab: 'realRate',
-                title: '1. 실질 금리',
-                score: catScores.realRate ? catScores.realRate.score : 0,
-                headline: `10Y TIPS ${currentTips.toFixed(2)}%`,
-                desc: currentTips <= 2.0 
-                    ? '2.0% 이하로 금 보유 기회비용 완화. 역사상 가장 강력한 금 강세 동력.' 
-                    : '2.0% 기준선 부근 위치. 중립 흐름이나 2.0% 하회 시 강력한 랠리 탄력.',
-                accent: 'text-amber-400'
-            },
-            {
-                tab: 'dollar',
-                title: '2. 달러 & 환율',
-                score: catScores.dollar ? catScores.dollar.score : 0,
-                headline: `환율 ${Math.round(currentUsdkrw).toLocaleString()}원 / DXY ${currentDxy.toFixed(1)}`,
-                desc: currentUsdkrw >= 1350 
-                    ? '고환율 구간으로 국내 투자자는 원화 환산 환차익 프리미엄 수혜 지속.' 
-                    : '환율 안정권 진입. 순수 국제 금 시세 모멘텀에 연동되는 구간.',
-                accent: 'text-amber-400'
-            },
-            {
-                tab: 'supplyDemand',
-                title: '6. 실물 수급',
-                score: catScores.supplyDemand ? catScores.supplyDemand.score : 0,
-                headline: `중앙은행 ${currentCb}톤 / ETF 유입`,
-                desc: '글로벌 중앙은행의 탈달러 외환보유액 다변화와 금 ETF 매수세로 탄탄한 하방 지지.',
-                accent: 'text-amber-400'
-            },
-            {
-                tab: 'inflation',
-                title: '3. 인플레이션',
-                score: catScores.inflation ? catScores.inflation.score : 0,
-                headline: `10Y BEI 2.30% / CPI 2.6%`,
-                desc: '기대인플레 2.3% 안착으로 장기 화폐가치 방어 헤지 수요 지속.',
-                accent: 'text-amber-400'
-            },
-            {
-                tab: 'macroLabor',
-                title: '4. 경기 & 금리차',
-                score: catScores.macroLabor ? catScores.macroLabor.score : 0,
-                headline: `10Y-2Y 스프레드 +0.15%`,
-                desc: '장단기 금리 역전 해소 후 경기 사이클 변화. 안전자산 선호 심리 부각.',
-                accent: 'text-amber-400'
-            },
-            {
-                tab: 'riskSentiment',
-                title: '5. 위험 & 심리',
-                score: catScores.riskSentiment ? catScores.riskSentiment.score : 0,
-                headline: `VIX 15.2 / 지정학 리스크`,
-                desc: '지정학 긴장 고조 및 글로벌 불확실성에 따른 안전자산 방어 매수세.',
-                accent: 'text-amber-400'
-            },
-            {
-                tab: 'relativeValuation',
-                title: '7. 상대 가치',
-                score: catScores.relativeValuation ? catScores.relativeValuation.score : 0,
-                headline: `금/은 비율 ${(meta.goldUSD / 44.02).toFixed(1)}배`,
-                desc: '금/은 비율 80배 이상 고평가 구간. 장기 보유 관점 분할 접근 유효.',
-                accent: 'text-amber-400'
-            },
-            {
-                tab: 'calendar',
-                title: '8. 캘린더 & 팁',
-                score: null,
-                headline: `주요 이벤트 D-Day`,
-                desc: 'FOMC 금리결정 및 미국 CPI 등 핵심 변곡점 발표 일정 모니터링.',
-                accent: 'text-cyan-400'
-            }
-        ];
-
-        grid.innerHTML = cardsData.map(c => {
-            let badgeHtml = '';
-            if (c.score !== null) {
-                const isBullish = c.score > 15;
-                const isBearish = c.score < -15;
-                const badgeColor = isBullish 
-                    ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30' 
-                    : (isBearish ? 'bg-rose-500/20 text-rose-400 border-rose-500/30' : 'bg-slate-700/60 text-slate-300 border-slate-600');
-                const badgeSign = c.score > 0 ? `+${c.score}점` : (c.score === 0 ? '0점 중립' : `${c.score}점`);
-                badgeHtml = `<span class="text-[10px] px-2 py-0.5 rounded-full border ${badgeColor} font-bold">${badgeSign}</span>`;
-            } else {
-                badgeHtml = `<span class="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 font-bold">캘린더</span>`;
-            }
-
+    // ───────── 레인지 & 추세 ─────────
+    renderRanges() {
+        const m = this.market;
+        setText('range-current-gold', m.gold ? `$${fmtN(m.gold, 1)}/oz` : '-');
+        const labels = { '3m': '최근 3개월', '6m': '최근 6개월', '1y': '최근 1년' };
+        $('gold-price-ranges-grid').innerHTML = ['3m', '6m', '1y'].map(k => {
+            const r = m.ranges[k];
+            if (!r) return `<div class="bg-slate-900/90 p-3.5 rounded-xl border border-slate-800 text-xs text-slate-500">${labels[k]}: 데이터 없음</div>`;
+            const where = r.pos <= 25 ? '범위 하단 25%' : r.pos >= 75 ? '범위 상단 25%' : '범위 중간';
             return `
-                <div class="glass-card p-4 rounded-xl border border-slate-800 hover:border-amber-500/50 hover:bg-slate-800/40 transition cursor-pointer flex flex-col justify-between group" onclick="App.switchTab('${c.tab}')">
+                <div class="bg-slate-900/90 p-3.5 rounded-xl border border-slate-800">
+                    <div class="text-xs font-bold text-white mb-2 pb-1.5 border-b border-slate-800">${labels[k]}</div>
+                    <div class="grid grid-cols-2 gap-2 text-xs mb-3">
+                        <div class="bg-slate-800/50 p-2 rounded-lg">
+                            <span class="text-[10px] text-slate-400 block">최저가</span>
+                            <strong class="text-slate-100 font-mono">$${fmtN(r.low, 1)}</strong>
+                            <span class="text-[10px] text-slate-300 block mt-0.5">저점 대비 ${signed(r.vsLow, 1)}%</span>
+                        </div>
+                        <div class="bg-slate-800/50 p-2 rounded-lg">
+                            <span class="text-[10px] text-slate-400 block">최고가</span>
+                            <strong class="text-slate-100 font-mono">$${fmtN(r.high, 1)}</strong>
+                            <span class="text-[10px] text-slate-300 block mt-0.5">고점 대비 ${signed(r.vsHigh, 1)}%</span>
+                        </div>
+                    </div>
+                    <div class="flex justify-between text-[11px] mb-1"><span class="text-slate-400">범위 내 위치</span><strong class="text-amber-300 font-mono">${fmtN(r.pos, 0)}% <span class="text-slate-400 font-sans font-medium">(${where})</span></strong></div>
+                    <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden"><div class="bg-amber-400 h-full rounded-full" style="width:${r.pos}%"></div></div>
+                </div>`;
+        }).join('');
+
+        const t = m.trend;
+        setText('trend-context', t
+            ? `가격 추세 (점수 미반영 참고값) · COMEX 선물 종가 $${fmtN(t.last, 1)} (${t.date}) · 200일 이동평균 대비 ${signed(t.vsMa200, 1)}% · 1개월 ${signed(t.ret1m, 1)}% · 3개월 ${signed(t.ret3m, 1)}% · 1년 ${signed(t.ret1y, 1)}%`
+            : '');
+    },
+
+    // ───────── 종합 판정 ─────────
+    recValueText(r) {
+        const v = r.displayValue;
+        if (v === null || v === undefined) return '-';
+        const d = r.def;
+        const unit = d.display === 'metric' ? '%' : d.unit;
+        return (d.display === 'metric' ? signed(v, d.decimals) : fmtN(v, d.decimals)) + (unit ? ` ${unit}` : '');
+    },
+
+    renderScore() {
+        const res = this.result;
+        const s = res.finalScore, sig = res.signal;
+
+        const scoreEl = $('final-score-display');
+        scoreEl.textContent = (s > 0 ? '+' : '') + s;
+        scoreEl.style.color = sig.color;
+        $('gauge-needle').style.transform = `rotate(${Math.max(-100, Math.min(100, s)) * 0.9}deg)`;
+        const badge = $('signal-badge');
+        badge.className = `inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-bold border ${sig.badgeClass}`;
+        badge.textContent = `${sig.arrow} ${sig.korean}`;
+
+        const top = res.bullishDrivers[0], risk = res.bearishRisks[0];
+        let summary = sig.summary;
+        if (top) summary += ` 가장 강한 우호 요인은 ${top.def.name}(${signed(top.score, 0)}),`;
+        if (risk) summary += ` 가장 강한 부담 요인은 ${risk.def.name}(${signed(risk.score, 0)})입니다.`;
+        else if (top) summary = summary.replace(/,$/, '입니다.');
+        setText('signal-summary', summary);
+        setText('signal-recommendation', sig.recommendation);
+        const sim = Object.keys(this.overrides).length ? ' · 시뮬레이션 적용 중' : '';
+        setText('coverage-text', `${res.coverage.scored}/${res.coverage.total}개 지표 채점${sim}`);
+        setText('target-allocation-text', sig.allocation);
+
+        const item = (r, positive) => `
+            <li class="flex items-start gap-2 text-xs text-slate-300">
+                <span class="inline-flex items-center justify-center min-w-[22px] h-4 px-1 rounded ${positive ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'} shrink-0 mt-0.5 font-bold text-[10px]">${signed(r.score, 0)}</span>
+                <div><strong class="text-white">${esc(r.def.name)}</strong> <span class="text-slate-400">${this.recValueText(r)}</span>
+                <p class="text-slate-400 mt-0.5">${esc(r.metricLabel ? r.metricLabel + ' ' : '')}기준 구간 ${esc(r.band)}</p></div>
+            </li>`;
+        $('bullish-drivers-list').innerHTML = res.bullishDrivers.map(r => item(r, true)).join('') || '<li class="text-xs text-slate-500">해당 지표 없음</li>';
+        $('bearish-risks-list').innerHTML = res.bearishRisks.map(r => item(r, false)).join('') || '<li class="text-xs text-slate-500">해당 지표 없음</li>';
+
+        setText('domestic-strategy-text', this.domesticText());
+
+        const cats = GOLD_DEFS.categories;
+        GoldCharts.radar('radar-chart-canvas', cats.map(c => c.short), cats.map(c => res.categoryScores[c.id].score));
+        this.renderBreakdown();
+        this.renderMatrix();
+    },
+
+    domesticText() {
+        const m = this.market, k = m.krw;
+        if (!k || !m.usdkrw) return '환율 데이터가 없어 원화 관점 분석을 생략합니다.';
+        const parts = [];
+        parts.push(`원/달러 ${fmtN(m.usdkrw, 1)}원은 최근 1년 범위(${fmtN(k.lo1y)}~${fmtN(k.hi1y)}원) 중 아래에서 ${fmtN(k.pctile1y)}% 위치입니다.`);
+        if (k.pctile1y >= 80) parts.push('환율이 1년 고점권이라, 지금 사는 금에는 이후 환율이 내릴 때 원화 손실이 함께 붙습니다. 매수를 나누어 환율 위험도 분산하세요.');
+        else if (k.pctile1y <= 20) parts.push('환율이 1년 저점권이라 원화로 금을 사기에 환율 측면은 유리한 편입니다.');
+        else parts.push('환율은 1년 범위의 중간이라 환율 측면의 유불리는 크지 않습니다.');
+        if (k.decomp3m) parts.push(`최근 3개월 원화 금값 ${signed(k.decomp3m.krw, 1)}% = 국제 금 ${signed(k.decomp3m.usd, 1)}% × 환율 ${signed(k.decomp3m.fx, 1)}% 효과.`);
+        return parts.join(' ');
+    },
+
+    renderBreakdown() {
+        const res = this.result, w = this.weights();
+        const contrib = Object.fromEntries(res.contributions.map(c => [c.id, c.contribution]));
+        const rows = GOLD_DEFS.categories.map(cat => {
+            const cs = res.categoryScores[cat.id];
+            const catModel = this.model.categories.find(c => c.id === cat.id);
+            const sum = catModel.indicators.reduce((a, r) => a + (contrib[r.id] || 0), 0);
+            const head = `<tr class="bg-slate-800/60 text-slate-100">
+                <td class="px-2 py-1.5 font-bold">${esc(cat.name)}</td>
+                <td class="px-2 py-1.5 text-right font-mono">${w[cat.id] || 0}%</td>
+                <td class="px-2 py-1.5 text-right font-mono">${cs.score === null ? '-' : signed(cs.score, 0)}</td>
+                <td class="px-2 py-1.5 text-right text-slate-400">${cs.scored}/${cs.total}</td>
+                <td class="px-2 py-1.5"></td>
+                <td class="px-2 py-1.5 text-right font-mono font-bold">${w[cat.id] ? signed(sum, 1) : '<span class="text-slate-500 font-normal">미반영</span>'}</td></tr>`;
+            const body = catModel.indicators.map(r => {
+                const st = STATUS[r.status];
+                const flag = [st ? `<span class="status-pill ${st.cls}">${st.text}</span>` : '',
+                    r.overridden ? '<span class="status-pill border-violet-500/40 text-violet-300 bg-violet-500/10">시뮬레이션</span>' : '',
+                    r.manual && !r.verified ? '<span class="status-pill border-amber-500/40 text-amber-300 bg-amber-500/10">수동·미확인</span>' : ''].join(' ');
+                return `<tr class="border-t border-slate-800/70 text-slate-300">
+                    <td class="px-2 py-1 pl-5">${esc(r.def.name)}</td>
+                    <td class="px-2 py-1 text-right font-mono whitespace-nowrap">${this.recValueText(r)}</td>
+                    <td class="px-2 py-1 text-right font-mono">${r.score === null ? '-' : signed(r.score, 0)}</td>
+                    <td class="px-2 py-1 text-[11px] text-slate-400 whitespace-nowrap">${esc(r.metricLabel ? r.metricLabel + ' ' + signed(r.metric, 2) : '')}</td>
+                    <td class="px-2 py-1 text-[11px]">${r.band ? `<span class="text-slate-400">${esc(r.band)}</span>` : ''} ${flag}</td>
+                    <td class="px-2 py-1 text-right font-mono">${contrib[r.id] === null || contrib[r.id] === undefined ? '-' : signed(contrib[r.id], 1)}</td></tr>`;
+            }).join('');
+            return head + body;
+        }).join('');
+        $('score-breakdown').innerHTML = `
+            <table class="w-full text-xs min-w-[720px]">
+                <thead class="text-[11px] text-slate-400"><tr>
+                    <th class="text-left px-2 py-1 font-medium">카테고리 / 지표</th><th class="text-right px-2 py-1 font-medium">가중치 / 값</th>
+                    <th class="text-right px-2 py-1 font-medium">점수</th><th class="text-left px-2 py-1 font-medium">채점 기준값</th>
+                    <th class="text-left px-2 py-1 font-medium">구간 · 상태</th><th class="text-right px-2 py-1 font-medium">기여도</th></tr></thead>
+                <tbody>${rows}</tbody>
+                <tfoot><tr class="border-t-2 border-slate-600 text-slate-100"><td class="px-2 py-1.5 font-bold" colspan="5">종합 점수</td><td class="px-2 py-1.5 text-right font-mono font-bold">${signed(this.result.finalScore, 0)}</td></tr></tfoot>
+            </table>`;
+    },
+
+    renderMatrix() {
+        const res = this.result, w = this.weights();
+        const cards = GOLD_DEFS.categories.map(cat => {
+            const cs = res.categoryScores[cat.id];
+            const catModel = this.model.categories.find(c => c.id === cat.id);
+            const head = catModel.indicators.find(r => r.id === cat.headline);
+            const strongest = catModel.indicators.filter(r => r.scorable).sort((a, b) => Math.abs(b.score) - Math.abs(a.score))[0];
+            const score = cs.score;
+            const badgeCls = score === null ? 'bg-slate-700/60 text-slate-400 border-slate-600'
+                : score > 15 ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                    : score < -15 ? 'bg-rose-500/20 text-rose-300 border-rose-500/30' : 'bg-slate-700/60 text-slate-300 border-slate-600';
+            const desc = cs.scored
+                ? `채점 ${cs.scored}/${cs.total}개${strongest ? ` · 가장 강한 신호: ${strongest.def.name} (${signed(strongest.score, 0)})` : ''}`
+                : '채점 가능한 지표가 없습니다 (데이터 대기 또는 오래됨).';
+            return `
+                <div class="glass-card p-4 rounded-xl cursor-pointer flex flex-col justify-between" data-goto="${cat.id}" role="button" tabindex="0">
                     <div>
                         <div class="flex items-center justify-between mb-2">
-                            <span class="text-xs font-bold ${c.accent} group-hover:underline">${c.title}</span>
-                            ${badgeHtml}
+                            <span class="text-xs font-bold text-amber-400">${esc(cat.name)}</span>
+                            <span class="text-[10px] px-2 py-0.5 rounded-full border ${badgeCls} font-bold">${score === null ? '데이터 없음' : signed(score, 0) + '점'}</span>
                         </div>
-                        <div class="text-base font-black text-white mb-1.5 tracking-tight">${c.headline}</div>
-                        <p class="text-[11px] text-slate-400 leading-relaxed">${c.desc}</p>
+                        <div class="text-base font-black text-white mb-1.5">${head ? `${esc(head.def.name.replace(/\s*\(.*\)$/, ''))} ${this.recValueText(head)}` : '-'}</div>
+                        <p class="text-[11px] text-slate-400 leading-relaxed">${esc(desc)}</p>
                     </div>
                     <div class="mt-3 pt-2 border-t border-slate-800/60 text-[10px] text-slate-500 flex items-center justify-between">
-                        <span>상세 지표 및 차트 보기</span>
-                        <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-0.5 transition"></i>
+                        <span>가중치 ${w[cat.id] || 0}%</span><span>상세 보기 ›</span>
                     </div>
-                </div>
-            `;
-        }).join('');
-    },
-
-    renderCategoryCards() {
-        const categories = GOLD_DATA.categories;
-        const container = document.getElementById('category-views-container');
-        if (!container) return;
-
-        let html = '';
-
-        for (const [catKey, catData] of Object.entries(categories)) {
-            html += `
-                <div class="category-section p-6 rounded-2xl glass-card mb-8" id="cat-section-${catKey}">
-                    <div class="flex flex-col md:flex-row md:items-center justify-between pb-4 border-b border-slate-700/60 mb-6 gap-3">
-                        <div>
-                            <div class="flex items-center gap-2">
-                                <h3 class="text-xl font-bold text-white">${catData.name}</h3>
-                                <span class="text-xs px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/30 font-semibold">${catData.importance}</span>
-                            </div>
-                            <p class="text-xs text-slate-400 mt-1">${catData.description}</p>
-                        </div>
-                        <div class="bg-slate-800/80 px-4 py-2 rounded-xl border border-slate-700 text-xs">
-                            <span class="text-slate-400">핵심 평가 메커니즘: </span>
-                            <span class="text-amber-300 font-medium">${catData.coreLogic}</span>
-                        </div>
-                    </div>
-
-                    <!-- 지표 카드 그리드 -->
-                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
-                        ${catData.indicators.map(ind => this.createIndicatorCardHtml(ind)).join('')}
-                    </div>
-
-                    <!-- 카테고리별 특화 차트 영역 -->
-                    <div class="bg-slate-900/60 p-4 rounded-xl border border-slate-800">
-                        <div class="flex items-center justify-between mb-3">
-                            <h4 class="text-sm font-semibold text-slate-300 flex items-center gap-2">
-                                <i data-lucide="line-chart" class="w-4 h-4 text-amber-400"></i> ${catData.name} 트렌드 및 상관 분석
-                            </h4>
-                        </div>
-                        <div class="h-64 relative">
-                            <canvas id="chart-${catKey}"></canvas>
-                        </div>
-                    </div>
-                </div>
-            `;
-        }
-
-        container.innerHTML = html;
-
-        // 아이콘 리프레시
-        if (window.lucide) lucide.createIcons();
-    },
-
-    createIndicatorCardHtml(ind) {
-        const isBullish = ind.score > 0;
-        const isBearish = ind.score < 0;
-        const badgeColor = isBullish ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' : (isBearish ? 'bg-rose-500/10 text-rose-400 border-rose-500/30' : 'bg-slate-700/50 text-slate-300 border-slate-600');
-        const badgeText = isBullish ? '금 상승 호재 (+)' : (isBearish ? '금 하방 압력 (-)' : '중립 (Neutral)');
-
-        // 자동 수집 vs 정기 공시(수동) 배지
-        const autoBadge = ind.autoFetch 
-            ? `<span class="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/30 font-medium"><i data-lucide="zap" class="w-2.5 h-2.5"></i>자동 수집</span>`
-            : `<span class="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30 font-medium"><i data-lucide="clock" class="w-2.5 h-2.5"></i>정기 공시</span>`;
-
-        return `
-            <div class="bg-slate-800/40 border border-slate-700/50 rounded-xl p-4 flex flex-col justify-between hover:border-amber-500/40 transition">
+                </div>`;
+        });
+        const nextEvt = this.calendarEvents().find(e => e.dDay >= 0);
+        cards.push(`
+            <div class="glass-card p-4 rounded-xl cursor-pointer flex flex-col justify-between" data-goto="calendar" role="button" tabindex="0">
                 <div>
-                    <div class="flex items-start justify-between gap-2 mb-2">
-                        <div class="flex-1 min-w-0">
-                            <div class="flex items-center gap-1.5 flex-wrap mb-1">
-                                <span class="text-[10px] text-amber-400/80 font-mono tracking-wider">${ind.code}</span>
-                                ${autoBadge}
-                            </div>
-                            <h5 class="text-sm font-bold text-white truncate" title="${ind.name}">${ind.name}</h5>
-                        </div>
-                        <span class="text-[11px] px-2 py-0.5 rounded-full border ${badgeColor} font-semibold shrink-0">
-                            ${badgeText}
-                        </span>
-                    </div>
-
-                    <div class="flex items-baseline gap-2 my-2">
-                        <span class="text-2xl font-black text-amber-400">${ind.currentValue}</span>
-                        <span class="text-xs text-slate-400">${ind.unit}</span>
-                        <span class="text-xs ${ind.change >= 0 ? 'text-emerald-400' : 'text-rose-400'} font-medium ml-auto">
-                            ${ind.change >= 0 ? '▲ +' : '▼ '}${ind.change}
-                        </span>
-                    </div>
-
-                    <p class="text-xs text-slate-300 leading-relaxed mb-3">${ind.explanation}</p>
+                    <div class="flex items-center justify-between mb-2"><span class="text-xs font-bold text-cyan-400">8. 캘린더</span>
+                    <span class="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 font-bold">${nextEvt ? (nextEvt.dDay === 0 ? 'D-DAY' : 'D-' + nextEvt.dDay) : '-'}</span></div>
+                    <div class="text-base font-black text-white mb-1.5">${nextEvt ? esc(nextEvt.short) : '예정 일정 없음'}</div>
+                    <p class="text-[11px] text-slate-400">${nextEvt ? esc(nextEvt.date) : ''}</p>
                 </div>
-
-                <div class="pt-2 border-t border-slate-700/40 text-[11px] text-slate-400 flex flex-col gap-1">
-                    <div><span class="text-slate-500">금 상관성:</span> <strong class="text-slate-300">${ind.goldCorrelation}</strong></div>
-                    <div><span class="text-slate-500">판단 기준:</span> <span class="text-amber-300/80">${ind.benchmark}</span></div>
-                    ${ind.fetchNote ? `<div class="text-[10px] text-amber-400/70 bg-amber-500/5 px-2 py-1 rounded border border-amber-500/20"><span class="font-semibold">참고:</span> ${ind.fetchNote}</div>` : ''}
-                    <div class="flex items-center justify-between mt-1 pt-1 border-t border-slate-700/30">
-                        <span class="text-slate-500">기준일: <span class="text-slate-400 font-medium">${ind.asOfDate || '최근 공시'}</span></span>
-                        ${ind.sourceUrl ? `<a href="${ind.sourceUrl}" target="_blank" rel="noopener noreferrer" class="text-cyan-400 hover:text-cyan-300 hover:underline flex items-center gap-1 transition">출처 <i data-lucide="external-link" class="w-3 h-3 inline-block"></i></a>` : ''}
-                    </div>
-                </div>
-            </div>
-        `;
+                <div class="mt-3 pt-2 border-t border-slate-800/60 text-[10px] text-slate-500 text-right">일정 보기 ›</div>
+            </div>`);
+        $('summary-matrix-grid').innerHTML = cards.join('');
     },
 
-    /**
-     * 주요 경제지표 발표 캘린더 자동 롤오버 및 실시간 D-Day 계산
-     */
-    getDynamicCalendarEvents() {
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
+    // ───────── 점수 추이 ─────────
+    renderTrend() {
+        if (!this.trendCache[this.preset]) this.trendCache[this.preset] = GoldStore.scoreHistory(this.weights());
+        const pts = this.trendCache[this.preset];
+        GoldCharts.scoreTrend('score-trend-canvas', 'score-trend-gold-canvas', pts, this.period.trend);
 
-        // 연준 FOMC 공식 회의 일정 목록 (2026~2027)
-        const fomcDates = [
-            "2026-01-28", "2026-03-18", "2026-05-06", "2026-06-17",
-            "2026-07-29", "2026-09-16", "2026-11-04", "2026-12-09",
-            "2027-01-27", "2027-03-17", "2027-05-05", "2027-06-16",
-            "2027-07-28", "2027-09-15", "2027-11-03", "2027-12-15"
-        ];
-
-        // WGC 분기 보고서 발표 일정 (1월 말, 4월 말, 7월 말, 10월 말)
-        const wgcDates = [
-            "2026-01-30", "2026-04-30", "2026-07-30", "2026-10-29",
-            "2027-01-28", "2027-04-29", "2027-07-29", "2027-10-28"
-        ];
-
-        // 매월 첫 번째 금요일 (비농업 고용보고서 NFP) 계산 함수
-        const getFirstFriday = (year, monthIdx) => {
-            for (let d = 1; d <= 7; d++) {
-                const dt = new Date(year, monthIdx, d);
-                if (dt.getDay() === 5) return dt;
-            }
-            return new Date(year, monthIdx, 1);
-        };
-
-        // 다가오는 NFP 일정 찾기
-        let nfpDate = getFirstFriday(today.getFullYear(), today.getMonth());
-        nfpDate.setHours(0, 0, 0, 0);
-        if (nfpDate < today) {
-            // 이번 달 첫째 금요일이 지났으면 다음 달 첫째 금요일로 롤오버
-            nfpDate = getFirstFriday(today.getFullYear(), today.getMonth() + 1);
-            nfpDate.setHours(0, 0, 0, 0);
-        }
-
-        // 다가오는 CPI 일정 계산 (매월 둘째 주 11~13일경)
-        const getCpiDate = (year, monthIdx) => {
-            const dt = new Date(year, monthIdx, 12);
-            if (dt.getDay() === 0) dt.setDate(11); // 일요일이면 금요일로
-            if (dt.getDay() === 6) dt.setDate(12); // 토요일
-            return dt;
-        };
-        let cpiDate = getCpiDate(today.getFullYear(), today.getMonth());
-        cpiDate.setHours(0, 0, 0, 0);
-        if (cpiDate < today) {
-            cpiDate = getCpiDate(today.getFullYear(), today.getMonth() + 1);
-            cpiDate.setHours(0, 0, 0, 0);
-        }
-
-        // 다가오는 PPI 일정 (CPI 다음날)
-        const ppiDate = new Date(cpiDate);
-        ppiDate.setDate(cpiDate.getDate() + 1);
-
-        // 다가오는 FOMC 일정 찾기
-        let nextFomc = fomcDates.find(d => new Date(d) >= today) || "2026-12-09";
-
-        // 다가오는 WGC 수요 보고서 일정 찾기
-        let nextWgc = wgcDates.find(d => new Date(d) >= today) || "2027-01-28";
-
-        const formatDate = (dt) => {
-            const pad = n => String(n).padStart(2, '0');
-            return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
-        };
-
-        const events = [
-            {
-                name: "미국 FOMC 기준금리 결정 & 기자회견",
-                date: nextFomc,
-                impact: "극도로 높음 (★★★★★)",
-                note: "연준 기준금리 인하/동결 여부 및 점도표(Dot Plot) 확인"
-            },
-            {
-                name: "미국 비농업 고용보고서 (NFP & 실업률)",
-                date: formatDate(nfpDate),
-                impact: "매우 높음 (★★★★)",
-                note: "노동시장 냉각 여부 및 연준 금리 경로 직결 (매월 첫째 금요일)"
-            },
-            {
-                name: "미국 소비자물가지수 (CPI YoY & MoM)",
-                date: formatDate(cpiDate),
-                impact: "매우 높음 (★★★★)",
-                note: "인플레이션 끈적임(Sticky) 확인 및 실질금리 영향"
-            },
-            {
-                name: "미국 생산자물가지수 (PPI YoY)",
-                date: formatDate(ppiDate),
-                impact: "보통 (★★★)",
-                note: "도매 물가 선행 파악 (CPI 발표 직후 발표)"
-            },
-            {
-                name: "WGC 글로벌 금 수요 트렌드 분기 보고서",
-                date: nextWgc,
-                impact: "높음 (★★★★)",
-                note: "전 세계 중앙은행 순매입량 및 기관 ETF 공식 집계"
-            }
-        ];
-
-        // 각 일정의 D-Day 실시간 계산
-        return events.map(evt => {
-            const evtDate = new Date(evt.date);
-            evtDate.setHours(0, 0, 0, 0);
-            const diffDays = Math.round((evtDate - today) / (1000 * 60 * 60 * 24));
-            return {
-                ...evt,
-                dDay: diffDays
-            };
-        }).sort((a, b) => a.dDay - b.dDay); // 가장 임박한 일정 순서로 정렬
+        const out = GoldStore.gradeOutcomes(pts);
+        const labels = Object.fromEntries(GOLD_RULES.signalBands.map(b => [b.type, b.label]));
+        const rows = SIGNAL_ORDER.map(t => {
+            const o = out[t];
+            if (!o) return `<tr class="border-t border-slate-800 text-slate-500"><td class="px-2 py-1">${labels[t]}</td><td class="px-2 py-1 text-right" colspan="4">해당 주 없음</td></tr>`;
+            return `<tr class="border-t border-slate-800 text-slate-300"><td class="px-2 py-1">${labels[t]}</td>
+                <td class="px-2 py-1 text-right font-mono">${o.weeks}</td>
+                <td class="px-2 py-1 text-right font-mono">${o.avg1m === null ? '-' : signed(o.avg1m, 1) + '%'}</td>
+                <td class="px-2 py-1 text-right font-mono">${o.avg3m === null ? '-' : signed(o.avg3m, 1) + '%'}</td>
+                <td class="px-2 py-1 text-right font-mono">${o.hit3m === null ? '-' : fmtN(o.hit3m) + '% (' + o.n3m + '주)'}</td></tr>`;
+        }).join('');
+        $('grade-outcomes').innerHTML = `<table class="w-full text-xs min-w-[520px]"><thead class="text-[11px] text-slate-400"><tr>
+            <th class="text-left px-2 py-1 font-medium">등급</th><th class="text-right px-2 py-1 font-medium">주 수</th>
+            <th class="text-right px-2 py-1 font-medium">이후 1개월 평균</th><th class="text-right px-2 py-1 font-medium">이후 3개월 평균</th>
+            <th class="text-right px-2 py-1 font-medium">3개월 후 상승 비율</th></tr></thead><tbody>${rows}</tbody></table>`;
     },
 
-    renderCalendarAndTips() {
-        const tips = GOLD_DATA.practicalTips;
+    // ───────── 카테고리 상세 ─────────
+    renderCategory(catId) {
+        const cat = GOLD_DEFS.categories.find(c => c.id === catId);
+        if (!cat) return;
+        const res = this.result, w = this.weights();
+        const catModel = this.model.categories.find(c => c.id === catId);
+        const cs = res.categoryScores[catId];
+        const panels = GoldCharts.panelsFor(catId, this.period.category);
 
-        // 캘린더 렌더링 (실시간 D-Day 및 롤오버 엔진 적용)
-        const calContainer = document.getElementById('economic-calendar-list');
-        if (calContainer) {
-            const dynamicEvents = this.getDynamicCalendarEvents();
-            calContainer.innerHTML = dynamicEvents.map(item => {
-                let dDayBadge = `D-${item.dDay}`;
-                let boxStyle = 'bg-amber-500/10 border-amber-500/20 text-amber-400';
-
-                if (item.dDay === 0) {
-                    dDayBadge = 'D-DAY';
-                    boxStyle = 'bg-rose-500/20 border-rose-500/50 text-rose-300 animate-pulse ring-1 ring-rose-500/50';
-                } else if (item.dDay === 1) {
-                    dDayBadge = 'D-1';
-                    boxStyle = 'bg-amber-500/20 border-amber-500/40 text-amber-300 font-black';
-                } else if (item.dDay < 0) {
-                    dDayBadge = '완료';
-                    boxStyle = 'bg-slate-700/40 border-slate-700 text-slate-400';
-                }
-
-                return `
-                    <div class="flex items-center justify-between p-3.5 rounded-xl bg-slate-800/40 border border-slate-700/60 hover:border-amber-500/30 transition">
-                        <div class="flex items-center gap-3">
-                            <div class="w-12 h-12 rounded-xl ${boxStyle} border flex flex-col items-center justify-center font-black shrink-0 shadow-inner">
-                                <span class="text-[9px] uppercase font-mono tracking-tighter opacity-80">D-Day</span>
-                                <span class="text-sm leading-none mt-0.5">${dDayBadge}</span>
-                            </div>
-                            <div>
-                                <h5 class="text-sm font-bold text-white flex items-center gap-2">
-                                    ${item.name}
-                                    ${item.dDay <= 3 && item.dDay >= 0 ? '<span class="text-[10px] px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-400 border border-rose-500/30 animate-pulse">임박</span>' : ''}
-                                </h5>
-                                <p class="text-xs text-slate-400 mt-0.5">
-                                    <span class="text-amber-300/80 font-mono font-medium">${item.date}</span> • ${item.note}
-                                </p>
-                            </div>
-                        </div>
-                        <span class="text-[11px] px-2.5 py-1 rounded-full ${item.impact.includes('높음') ? 'bg-rose-500/10 text-rose-300 border border-rose-500/30' : 'bg-slate-700/50 text-slate-300 border border-slate-600'} font-semibold shrink-0">
-                            ${item.impact}
-                        </span>
-                    </div>
-                `;
-            }).join('');
-        }
-
-        // 우선순위 팁 렌더링
-        const prioContainer = document.getElementById('priority-tips-list');
-        if (prioContainer) {
-            prioContainer.innerHTML = tips.priorities.map(p => `
-                <div class="p-3.5 rounded-xl bg-slate-800/40 border border-slate-700/60 flex items-start gap-3">
-                    <div class="w-7 h-7 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center font-bold text-xs shrink-0 mt-0.5 border border-amber-500/30">
-                        ${p.rank}
-                    </div>
+        $('category-views-container').innerHTML = `
+            <div class="p-6 rounded-2xl glass-card">
+                <div class="flex flex-col md:flex-row md:items-center justify-between pb-4 border-b border-slate-700/60 mb-6 gap-3">
                     <div>
-                        <div class="flex items-center gap-2">
-                            <strong class="text-sm text-white">${p.name}</strong>
-                            <span class="text-xs text-amber-400 font-semibold">(가중치 ${p.weight})</span>
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <h3 class="text-xl font-bold text-white">${esc(cat.name)}</h3>
+                            <span class="text-xs px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/30 font-semibold">가중치 ${w[catId] || 0}% · 점수 ${cs.score === null ? '-' : signed(cs.score, 0)}</span>
                         </div>
-                        <p class="text-xs text-slate-300 mt-1">${p.desc}</p>
+                        <p class="text-xs text-slate-400 mt-1">${esc(cat.description)}</p>
                     </div>
+                    <div class="bg-slate-800/80 px-4 py-2 rounded-xl border border-slate-700 text-xs max-w-xl text-amber-200/90">${esc(cat.coreLogic)}</div>
                 </div>
-            `).join('');
-        }
-
-        // 데이터 소스 렌더링
-        const sourcesContainer = document.getElementById('data-sources-list');
-        if (sourcesContainer) {
-            sourcesContainer.innerHTML = tips.dataSources.map(s => `
-                <div class="p-3 rounded-xl bg-slate-800/30 border border-slate-700/40 text-xs">
-                    <div class="flex items-center justify-between mb-1">
-                        <strong class="text-amber-400">${s.name}</strong>
-                        <a href="${s.url}" target="_blank" rel="noopener noreferrer" class="text-cyan-400 hover:underline flex items-center gap-1 text-[11px]">
-                            바로가기 <i data-lucide="external-link" class="w-3 h-3"></i>
-                        </a>
-                    </div>
-                    <p class="text-slate-400">${s.target}</p>
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">${catModel.indicators.map(r => this.indicatorCard(r)).join('')}</div>
+                <div class="space-y-3">
+                    ${panels.map(p => `
+                        <div class="bg-slate-900/60 p-4 rounded-xl border border-slate-800">
+                            <h4 class="text-xs font-semibold text-slate-200 mb-2">${esc(p.title)}</h4>
+                            ${p.empty ? '<p class="text-xs text-slate-500 py-8 text-center">아직 데이터가 없습니다. (FRED 월간 지표는 GitHub Actions에서 수집됩니다)</p>'
+                                : `<div class="h-56 relative"><canvas id="${p.id}" aria-label="${esc(p.title)}"></canvas></div>
+                                   <details class="mt-2 text-[11px] text-slate-400"><summary>표로 보기 (최근 12개)</summary><div class="mt-2 overflow-x-auto">${GoldCharts.tableHtml(p)}</div></details>`}
+                        </div>`).join('')}
                 </div>
-            `).join('');
-        }
-    },
-
-    switchTab(tabId) {
-        this.currentTab = tabId;
-
-        // 탭 버튼 스타일 갱신
-        document.querySelectorAll('.tab-btn').forEach(btn => {
-            if (btn.dataset.tab === tabId) {
-                btn.className = 'tab-btn active px-4 py-2 rounded-xl text-xs font-bold border border-amber-500 text-amber-400 bg-amber-500/15 transition flex items-center gap-1.5 shrink-0 shadow-sm';
-            } else {
-                btn.className = 'tab-btn px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white border border-transparent transition flex items-center gap-1.5 shrink-0';
-            }
-        });
-
-        // 탭 컨텐츠 표시/숨김
-        const summaryView = document.getElementById('view-summary');
-        const categoriesView = document.getElementById('view-categories');
-        const calendarView = document.getElementById('view-calendar');
-
-        if (tabId === 'summary') {
-            summaryView.classList.remove('hidden');
-            categoriesView.classList.add('hidden');
-            calendarView.classList.add('hidden');
-
-            // 요약 화면 레이더 차트 갱신
-            const result = GoldScoringEngine.calculateScore(this.currentWeights, this.overrideValues);
-            GoldCharts.initRadarChart('radar-chart-canvas', result.categoryScores);
-        } else if (tabId === 'calendar') {
-            summaryView.classList.add('hidden');
-            categoriesView.classList.add('hidden');
-            calendarView.classList.remove('hidden');
-            this.renderCalendarAndTips();
-            if (window.lucide) lucide.createIcons();
-        } else {
-            // 특정 카테고리 탭 선택 시: 해당 카테고리 섹션만 선명하게 단독 표시!
-            summaryView.classList.add('hidden');
-            calendarView.classList.add('hidden');
-            categoriesView.classList.remove('hidden');
-
-            const allSections = document.querySelectorAll('.category-section');
-            allSections.forEach(sec => {
-                if (sec.id === `cat-section-${tabId}`) {
-                    sec.style.display = 'block';
-                } else {
-                    sec.style.display = 'none';
-                }
-            });
-
-            // 해당 카테고리 차트 및 아이콘 즉시 렌더링 (display: block 상태에서 그려지므로 100% 정상 출력)
-            setTimeout(() => {
-                GoldCharts.renderChartByCategory(tabId);
-                if (window.lucide) lucide.createIcons();
-            }, 60);
-
-            // 최상단으로 부드럽게 스크롤
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-        }
-
+            </div>`;
+        // 카테고리 DOM 을 새로 그렸으므로 이전 캔버스에 묶인 차트 인스턴스는 모두 정리
+        Object.keys(GoldCharts.instances).forEach(k => { if (k.startsWith('chart-')) { GoldCharts.instances[k].destroy(); delete GoldCharts.instances[k]; } });
+        GoldCharts.renderPanels(panels);
         if (window.lucide) lucide.createIcons();
     },
 
-    applyPreset(presetKey) {
-        const preset = GoldScoringEngine.presets[presetKey];
-        if (!preset) return;
+    indicatorCard(r) {
+        const d = r.def;
+        const st = STATUS[r.status];
+        const scoreCls = r.score === null ? 'bg-slate-700/50 text-slate-300 border-slate-600'
+            : r.score > 0 ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                : r.score < 0 ? 'bg-rose-500/10 text-rose-300 border-rose-500/30' : 'bg-slate-700/50 text-slate-300 border-slate-600';
+        const scoreText = r.score === null ? (st ? st.text : '-') : `${GOLD_RULES.scoreWords[String(r.score)]} (${signed(r.score, 0)})`;
+        const src = r.manual
+            ? '<span class="status-pill border-amber-500/40 text-amber-300 bg-amber-500/10">수동 입력</span>'
+            : '<span class="status-pill border-cyan-500/40 text-cyan-300 bg-cyan-500/10">자동 수집</span>';
+        const unverified = r.manual && !r.verified ? '<span class="status-pill border-amber-500/40 text-amber-200 bg-amber-500/10" title="data/manual_inputs.js 에서 원문 대조 후 verified: true 로 바꾸세요">미확인 값</span>' : '';
+        const change = (r.change !== null && d.display !== 'metric' && !r.overridden)
+            ? `<span class="text-xs text-slate-300 font-mono ml-auto">직전 대비 ${signed(r.change, d.decimals)}</span>` : '';
+        const when = r.period || r.valueDate || '-';
+        const age = r.ageDays !== null ? ` · ${r.ageDays}일 전` : '';
+        const rule = r.rule && r.rule.type !== 'none'
+            ? `<div><span class="text-slate-500">채점:</span> <span class="text-slate-300">${esc(r.metricLabel ? `${r.metricLabel} ${signed(r.metric, 2)} → ` : '')}${r.band ? `구간 ${esc(r.band)}` : '계산 불가'}</span></div>`
+            : '<div class="text-slate-500">점수에 넣지 않는 참고 지표입니다.</div>';
+        return `
+            <div class="bg-slate-800/40 border border-slate-700/50 rounded-xl p-4 flex flex-col justify-between">
+                <div>
+                    <div class="flex items-start justify-between gap-2 mb-1">
+                        <div class="flex items-center gap-1.5 flex-wrap">${src}${unverified}${r.status === 'stale' ? `<span class="status-pill ${STATUS.stale.cls}">${STATUS.stale.text}</span>` : ''}</div>
+                        <span class="text-[11px] px-2 py-0.5 rounded-full border ${scoreCls} font-semibold shrink-0">${esc(scoreText)}</span>
+                    </div>
+                    <h5 class="text-sm font-bold text-white">${esc(d.name)}</h5>
+                    <div class="flex items-baseline gap-2 my-2">
+                        <span class="text-2xl font-black text-amber-400">${this.recValueText(r)}</span>
+                        ${change}
+                    </div>
+                    ${r.spark ? `<div class="mb-2" title="최근 추이">${GoldCharts.sparkline(r.spark)}</div>` : ''}
+                    <p class="text-xs text-slate-300 leading-relaxed mb-3">${esc(d.about)}</p>
+                </div>
+                <div class="pt-2 border-t border-slate-700/40 text-[11px] text-slate-400 flex flex-col gap-1">
+                    ${rule}
+                    <div><span class="text-slate-500">관계:</span> ${esc(d.goldCorrelation)}</div>
+                    <div class="flex items-center justify-between mt-1 pt-1 border-t border-slate-700/30 gap-2">
+                        <span class="text-slate-500">기준: <span class="text-slate-300">${esc(when)}${age}</span></span>
+                        <a href="${esc(d.sourceUrl)}" target="_blank" rel="noopener noreferrer" class="text-cyan-400 hover:underline shrink-0">출처 ↗</a>
+                    </div>
+                    <div class="text-[10px] text-slate-500">${esc(d.code)}</div>
+                </div>
+            </div>`;
+    },
 
-        this.currentPreset = presetKey;
-        this.currentWeights = { ...preset.weights };
+    // ───────── 캘린더 ─────────
+    calendarEvents() {
+        const today = U.todayIso();
+        const firstFriday = (y, m) => { for (let d = 1; d <= 7; d++) { const dt = new Date(y, m, d); if (dt.getDay() === 5) return U.toIso(dt); } return null; };
+        const midWeekday = (y, m, day) => { const dt = new Date(y, m, day); while (dt.getDay() === 0 || dt.getDay() === 6) dt.setDate(dt.getDate() + 1); return U.toIso(dt); };
+        const next = (fn) => { const t = new Date(); for (let k = 0; k < 3; k++) { const d = fn(t.getFullYear(), t.getMonth() + k); if (d && d >= today) return d; } return null; };
 
-        // 버튼 활성화 스타일
-        document.querySelectorAll('.preset-btn').forEach(btn => {
-            if (btn.dataset.preset === presetKey) {
-                btn.className = 'preset-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 text-slate-950 shadow-md transition';
-            } else {
-                btn.className = 'preset-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 bg-slate-800 hover:text-white border border-slate-700 transition';
-            }
+        const fomc = GOLD_DEFS.fomcDecisionDates.find(d => d >= today);
+        const wgc = GOLD_DEFS.wgcReportDates.find(d => d >= today);
+        const cpi = next((y, m) => midWeekday(y, m, 12));
+        const events = [
+            fomc && { short: 'FOMC 금리 결정', name: '미국 FOMC 금리 결정 & 기자회견', date: fomc, impact: 5, exact: true, note: '연준 공식 일정' },
+            { short: '고용보고서 (추정)', name: '미국 고용보고서 (비농업 고용 · 실업률)', date: next(firstFriday), impact: 4, exact: false, note: '통상 매월 첫째 금요일 — 날짜는 추정' },
+            cpi && { short: 'CPI (추정)', name: '미국 소비자물가 (CPI)', date: cpi, impact: 4, exact: false, note: '통상 매월 중순 — 날짜는 추정' },
+            wgc && { short: 'WGC 수요 보고서', name: 'WGC 금 수요 동향 분기 보고서', date: wgc, impact: 4, exact: false, note: '대략적 시기 — WGC 사이트 확인' }
+        ].filter(e => e && e.date);
+        return events.map(e => ({ ...e, dDay: U.daysBetween(today, e.date) })).sort((a, b) => a.dDay - b.dDay);
+    },
+
+    renderCalendar() {
+        $('economic-calendar-list').innerHTML = this.calendarEvents().map(e => {
+            const badge = e.dDay === 0 ? 'D-DAY' : `D-${e.dDay}`;
+            const box = e.dDay <= 1 ? 'bg-rose-500/20 border-rose-500/50 text-rose-200' : 'bg-amber-500/10 border-amber-500/20 text-amber-300';
+            return `
+                <div class="flex items-center justify-between p-3.5 rounded-xl bg-slate-800/40 border border-slate-700/60 gap-3">
+                    <div class="flex items-center gap-3">
+                        <div class="w-14 h-12 rounded-xl ${box} border flex items-center justify-center font-black text-sm shrink-0">${badge}</div>
+                        <div>
+                            <h5 class="text-sm font-bold text-white">${esc(e.name)}</h5>
+                            <p class="text-xs text-slate-400 mt-0.5"><span class="text-amber-300/80 font-mono">${e.date}</span> · ${esc(e.note)}</p>
+                        </div>
+                    </div>
+                    <span class="text-[11px] text-amber-300 shrink-0" aria-label="중요도 ${e.impact}/5">${'★'.repeat(e.impact)}<span class="text-slate-600">${'★'.repeat(5 - e.impact)}</span></span>
+                </div>`;
+        }).join('');
+        setText('calendar-note', 'FOMC는 연준 공식 일정(2027년은 2026-11-12 개정 발표 반영)입니다. 고용·CPI는 통상 패턴으로 추정한 날짜이니 BLS 일정을 함께 확인하세요.');
+
+        const w = GOLD_RULES.presets.balanced.weights;
+        $('priority-tips-list').innerHTML = GOLD_DEFS.categories.slice().sort((a, b) => (w[b.id] || 0) - (w[a.id] || 0)).map((c, i) => `
+            <div class="p-3 rounded-xl bg-slate-800/40 border border-slate-700/60 flex items-start gap-3">
+                <div class="w-7 h-7 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center font-bold text-xs shrink-0 border border-amber-500/30">${i + 1}</div>
+                <div><div class="flex items-center gap-2"><strong class="text-sm text-white">${esc(c.name)}</strong><span class="text-xs text-amber-400 font-semibold">${w[c.id] ? `가중치 ${w[c.id]}%` : '참고 (점수 미반영)'}</span></div>
+                <p class="text-xs text-slate-300 mt-1">${esc(c.description)}</p></div>
+            </div>`).join('');
+
+        $('data-sources-list').innerHTML = GOLD_DEFS.dataSources.map(s => `
+            <div class="p-3 rounded-xl bg-slate-800/30 border border-slate-700/40 text-xs">
+                <div class="flex items-center justify-between mb-1"><strong class="text-amber-400">${esc(s.name)}</strong>
+                <a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" class="text-cyan-400 hover:underline text-[11px]">바로가기 ↗</a></div>
+                <p class="text-slate-400">${esc(s.target)}</p>
+            </div>`).join('');
+    },
+
+    // ───────── 데이터 상태 ─────────
+    renderDataStatus() {
+        const src = this.market.sources || {};
+        const names = { yahoo: 'Yahoo Finance 시세', treasury: '미 재무부 금리', cftc: 'CFTC 선물 포지션', spot: '현물 금·은·환율', etf: '금 ETF 보유량', fred: 'FRED 월간 거시' };
+        const cards = Object.entries(names).map(([k, label]) => {
+            const s = src[k];
+            const ok = s && s.ok;
+            return `<div class="p-2.5 rounded-lg border ${ok ? 'border-slate-700/60 bg-slate-800/30' : 'border-amber-500/30 bg-amber-500/5'}">
+                <div class="flex items-center justify-between"><strong class="text-slate-200">${label}</strong><span class="${ok ? 'text-emerald-400' : 'text-amber-300'}">${ok ? '✓ 정상' : '⚠ 확인 필요'}</span></div>
+                <div class="text-[11px] text-slate-400 mt-0.5">${s ? `기준 ${esc((s.asOf || '-').slice(0, 16).replace('T', ' '))} · ${esc(s.note || '')}` : '기록 없음'}</div></div>`;
         });
-
-        setSafeText('active-preset-desc', `${preset.name}: ${preset.description}`);
-        this.renderScoreAndSignal();
+        const manual = this.model.records.filter(r => r.manual);
+        const unverified = manual.filter(r => !r.verified).length;
+        const stale = this.model.records.filter(r => r.status === 'stale').map(r => r.def.name);
+        cards.push(`<div class="p-2.5 rounded-lg border ${unverified || stale.length ? 'border-amber-500/30 bg-amber-500/5' : 'border-slate-700/60 bg-slate-800/30'} md:col-span-3">
+            <strong class="text-slate-200">수동 입력 지표 (data/manual_inputs.js)</strong>
+            <div class="text-[11px] text-slate-400 mt-0.5">${manual.length}개 중 원문 미확인 ${unverified}개${stale.length ? ` · 오래되어 점수 제외: ${esc(stale.join(', '))}` : ''}</div></div>`);
+        $('data-status-grid').innerHTML = cards.join('');
+        setText('data-status-summary', this.market.updatedAtKst ? `마지막 봇 수집 ${this.market.updatedAtKst}` : '봇 수집 기록 없음');
     },
 
-    async triggerLiveSync(showFeedback = true) {
-        const syncBtn = document.getElementById('sync-live-data-btn');
-        const syncIcon = document.getElementById('sync-icon');
-        
-        // 즉각적인 시각 피드백 (버튼 상태 변경 및 스피너)
-        if (syncIcon) syncIcon.classList.add('animate-spin');
-        if (syncBtn) {
-            syncBtn.classList.add('opacity-75', 'cursor-not-allowed');
-            syncBtn.setAttribute('disabled', 'true');
-        }
-        setSafeText('sync-btn-text', '동기화 중...');
+    // ───────── 탭 ─────────
+    switchTab(tabId, { scroll = true } = {}) {
+        this.tab = tabId;
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
+        $('view-summary').classList.toggle('hidden', tabId !== 'summary');
+        $('view-calendar').classList.toggle('hidden', tabId !== 'calendar');
+        $('view-categories').classList.toggle('hidden', tabId === 'summary' || tabId === 'calendar');
+        if (tabId !== 'summary' && tabId !== 'calendar') this.renderCategory(tabId);
+        if (history.replaceState) history.replaceState(null, '', tabId === 'summary' ? location.pathname + location.search : '#' + tabId);
+        if (scroll) window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
 
-        const api = window.GoldApiService || (typeof GoldApiService !== 'undefined' ? GoldApiService : null);
-        if (!api) {
-            console.error('GoldApiService not found');
-            this.showToast('동기화 불가', '시세 API 모듈을 불러오지 못했습니다. 브라우저를 새로고침(Ctrl+F5) 해주세요.', false);
-            if (syncIcon) syncIcon.classList.remove('animate-spin');
-            if (syncBtn) {
-                syncBtn.classList.remove('opacity-75', 'cursor-not-allowed');
-                syncBtn.removeAttribute('disabled');
-            }
-            setSafeText('sync-btn-text', '실시간 시세 동기화');
-            return;
-        }
+    applyPreset(key) {
+        if (!GOLD_RULES.presets[key]) return;
+        this.preset = key;
+        document.querySelectorAll('.preset-btn').forEach(b => b.classList.toggle('active', b.dataset.preset === key));
+        setText('active-preset-desc', GOLD_RULES.presets[key].description);
+        this.result = GoldScoringEngine.evaluate(this.model.records, this.weights());
+        this.renderScore();
+        this.renderTrend();
+    },
 
-        if (showFeedback) {
-            this.showToast('시세 동기화 시작', '국제 금/은 시세 및 원/달러 실시간 환율을 조회 중입니다...', true);
-        }
-
+    // ───────── 실시간 동기화 ─────────
+    async triggerLiveSync() {
+        const btn = $('sync-live-data-btn');
+        btn.disabled = true; btn.classList.add('opacity-75');
+        btn.querySelectorAll('svg, i').forEach(el => el.classList.add('animate-spin'));
+        setText('sync-btn-text', '조회 중...');
         try {
-            const res = await api.syncAllLiveData();
-            this.syncSimulatorSliders();
-            this.renderAll();
-
-            // 갱신된 수치 엘리먼트에 플래시 애니메이션 효과 부여
-            ['ticker-gold-usd', 'ticker-gold-krw-g', 'ticker-gold-krw-don', 'ticker-usdkrw', 'header-last-updated'].forEach(id => {
-                const el = document.getElementById(id);
-                if (el) {
-                    el.classList.remove('flash-highlight');
-                    void el.offsetWidth; // 트리거 리플로우
-                    el.classList.add('flash-highlight');
-                }
+            const res = await GoldApiService.syncAllLiveData();
+            this.onDataChange();
+            ['ticker-gold-usd', 'ticker-gold-krw-g', 'ticker-usdkrw'].forEach(id => {
+                const el = $(id); el.classList.remove('flash-highlight'); void el.offsetWidth; el.classList.add('flash-highlight');
             });
-
-            if (showFeedback) {
-                if (res.updatedItems && res.updatedItems.length > 0) {
-                    this.showToast('실시간 시세 갱신 및 저장 완료', `${res.updatedItems.join('<br>')}<br><span class="text-amber-400 font-semibold mt-1 inline-block">💾 브라우저에 저장되어 새로고침 후에도 유지됩니다.</span>`, true);
-                } else {
-                    this.showToast('동기화 결과 알림', '일부 시세 조회에 실패하여 기존 최신 데이터를 유지합니다.', false);
-                }
-            }
+            if (res.updatedItems.length) this.showToast('현재 시세 반영', res.updatedItems.map(esc).join('<br>') + (res.errors.length ? `<br><span class="text-amber-300">실패: ${esc(res.errors.join(', '))}</span>` : ''), true);
+            else this.showToast('시세 조회 실패', '모든 시세 API 응답이 없어 기존 데이터를 유지합니다.', false);
         } catch (e) {
-            console.error('동기화 오류:', e);
-            if (showFeedback) {
-                this.showToast('동기화 오류', '실시간 데이터를 불러오는 중 오류가 발생했습니다: ' + (e.message || e), false);
-            }
+            this.showToast('동기화 오류', esc(e.message || e), false);
         } finally {
-            const btn = document.getElementById('sync-live-data-btn');
-            if (btn) {
-                btn.classList.remove('opacity-75', 'cursor-not-allowed');
-                btn.removeAttribute('disabled');
-                // Lucide 아이콘이나 SVG 내부의 모든 animate-spin 확실하게 제거
-                btn.querySelectorAll('.animate-spin').forEach(el => el.classList.remove('animate-spin'));
-            }
-            const icon = document.getElementById('sync-icon');
-            if (icon) {
-                icon.classList.remove('animate-spin');
-            }
-            setSafeText('sync-btn-text', '실시간 시세 동기화');
-            if (window.lucide) {
-                lucide.createIcons();
-            }
+            btn.disabled = false; btn.classList.remove('opacity-75');
+            btn.querySelectorAll('.animate-spin').forEach(el => el.classList.remove('animate-spin'));
+            setText('sync-btn-text', '현재 시세 동기화');
         }
     },
 
-    showToast(title, message, isSuccess = true) {
-        let container = document.getElementById('toast-container');
-        if (!container) {
-            container = document.createElement('div');
-            container.id = 'toast-container';
-            document.body.appendChild(container);
-        }
-
-        const toast = document.createElement('div');
-        toast.className = 'toast-message';
-        const iconColor = isSuccess ? 'text-emerald-400' : 'text-rose-400';
-        const iconSvg = isSuccess 
-            ? '<svg class="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>'
-            : '<svg class="w-5 h-5 text-rose-400 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>';
-
-        toast.innerHTML = `
-            ${iconSvg}
-            <div>
-                <strong class="block font-bold text-white mb-0.5">${title}</strong>
-                <div class="text-xs text-slate-300 leading-relaxed">${message}</div>
-            </div>
-        `;
-
-        container.appendChild(toast);
-
-        setTimeout(() => {
-            toast.style.transition = 'opacity 0.4s ease, transform 0.4s ease';
-            toast.style.opacity = '0';
-            toast.style.transform = 'translateY(10px)';
-            setTimeout(() => toast.remove(), 400);
-        }, 4000);
+    showToast(title, html, ok = true) {
+        let box = $('toast-container');
+        if (!box) { box = document.createElement('div'); box.id = 'toast-container'; document.body.appendChild(box); }
+        const t = document.createElement('div');
+        t.className = 'toast-message';
+        t.setAttribute('role', 'status');
+        t.innerHTML = `<span class="${ok ? 'text-emerald-400' : 'text-rose-400'} font-bold">${ok ? '✓' : '!'}</span><div><strong class="block text-white mb-0.5">${esc(title)}</strong><div class="text-xs text-slate-300 leading-relaxed">${html}</div></div>`;
+        box.appendChild(t);
+        setTimeout(() => { t.style.transition = 'opacity .4s'; t.style.opacity = '0'; setTimeout(() => t.remove(), 400); }, 4500);
     }
 };

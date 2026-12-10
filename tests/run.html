@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>Gold Matrix 테스트</title>
+    <style>body{font-family:system-ui,sans-serif;background:#0b0b0b;color:#eee;padding:20px}.ok{color:#53c556}.bad{color:#eb6263}</style>
+</head>
+<body>
+    <h1>Gold Matrix 테스트</h1>
+    <pre id="out">실행 중...</pre>
+    <script src="../js/indicatorDefs.js"></script>
+    <script src="../js/scoringRules.js"></script>
+    <script src="../data/manual_inputs.js"></script>
+    <script src="../data/latest.js"></script>
+    <script src="../data/history.js"></script>
+    <script src="../js/scoringEngine.js"></script>
+    <script src="../js/dataStore.js"></script>
+    <script src="scoring.spec.js"></script>
+    <script>
+        const out = runGoldTests();
+        document.getElementById('out').innerHTML = out.results.map(t =>
+            `<span class="${t.ok ? 'ok' : 'bad'}">${t.ok ? 'PASS' : 'FAIL'}</span> ${t.name}${t.ok ? '' : '\n      → ' + t.error}`
+        ).join('\n') + `\n\nRESULT: ${out.passed} passed, ${out.failed} failed`;
+        document.title = `tests ${out.failed ? 'FAILED' : 'PASSED'}`;
+    </script>
+</body>
+</html>

@@ -109,15 +109,73 @@ body {
 
 .glass-card:hover {
     border-color: rgba(245, 158, 11, 0.35);
-    transform: translateY(-2px);
 }
 
-/* 탭 활성화 상태 */
+/* 헤더 티커 칩 */
+.ticker-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    background: rgba(30, 41, 59, 0.8);
+    border: 1px solid rgba(71, 85, 105, 0.6);
+    white-space: nowrap;
+}
+
+/* 탭 버튼 */
+.tab-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    padding: 8px 14px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #94a3b8;
+    border: 1px solid transparent;
+    transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+.tab-btn:hover { color: #fff; }
 .tab-btn.active {
     background: rgba(245, 158, 11, 0.15);
     color: #fbbf24;
     border-color: #f59e0b;
+    font-weight: 700;
 }
+
+/* 기간 필터 · 프리셋 버튼 */
+.period-btn, .preset-btn {
+    padding: 4px 10px;
+    border-radius: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #94a3b8;
+    background: #1e293b;
+    border: 1px solid #334155;
+    transition: color 0.15s, background 0.15s;
+}
+.period-btn:hover, .preset-btn:hover { color: #fff; }
+.period-btn.active, .preset-btn.active {
+    background: #f59e0b;
+    color: #0b0b0b;
+    border-color: #f59e0b;
+}
+
+/* 지표 상태 배지 */
+.status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 6px;
+    border: 1px solid;
+    font-weight: 600;
+}
+
+summary { cursor: pointer; }
 
 /* 갱신 시 플래시 하이라이트 효과 */
 @keyframes flashGreen {
@@ -183,4 +241,5 @@ body {
         color: #b45309 !important;
         -webkit-text-fill-color: initial !important;
     }
+    header { position: static !important; }
 }
