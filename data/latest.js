@@ -3,18 +3,19 @@
     root.GOLD_LATEST = data;
     if (typeof module !== 'undefined' && module.exports) module.exports = data;
 })(typeof window !== 'undefined' ? window : globalThis, /*<DATA>*/{
-  "generatedAt": "2026-12-10T13:44:06+00:00",
-  "generatedAtKst": "2026-12-10 22:44:06 KST",
+  "generatedAt": "2026-12-11T15:31:16+00:00",
+  "generatedAtKst": "2026-12-12 00:31:16 KST",
   "spot": {
-    "gold": 3781.38,
-    "silver": 45.508,
-    "usdkrw": 1319.26,
-    "usdcny": 6.6856,
-    "asOf": "2026-12-10T13:44:06+00:00"
+    "gold": 3694.58,
+    "silver": 42.91,
+    "usdkrw": 1325.55,
+    "usdcny": 6.6882,
+    "asOf": "2026-12-11T15:31:16+00:00",
+    "fallbacks": []
   },
   "ranges": {
     "3m": {
-      "high": 4444.9,
+      "high": 4439.8,
       "low": 3425.2
     },
     "6m": {
@@ -27,13 +28,6 @@
     }
   },
   "calendar": [
-    {
-      "id": "cpi",
-      "name": "미국 소비자물가 (CPI)",
-      "short": "CPI",
-      "date": "2026-12-10",
-      "impact": 4
-    },
     {
       "id": "ppi",
       "name": "미국 생산자물가 (PPI)",
@@ -52,13 +46,13 @@
   "sources": {
     "yahoo": {
       "ok": true,
-      "asOf": "2026-12-10",
+      "asOf": "2026-12-11",
       "note": "7/7 종목"
     },
     "treasury": {
       "ok": true,
-      "asOf": "2026-12-09",
-      "note": "940개 관측치"
+      "asOf": "2026-12-10",
+      "note": "944개 관측치"
     },
     "cftc": {
       "ok": true,
@@ -66,24 +60,24 @@
       "note": "12주"
     },
     "spot": {
-      "ok": false,
-      "asOf": "2026-12-10T13:44:06+00:00",
-      "note": "usdkrw=1319.26, usdcny=6.6856"
+      "ok": true,
+      "asOf": "2026-12-11T15:31:16+00:00",
+      "note": "gold=3694.58, silver=42.91, usdkrw=1325.55"
     },
     "etf": {
       "ok": true,
-      "asOf": "2026-12-10",
-      "note": "1,435톤"
+      "asOf": "2026-12-11",
+      "note": "1,474톤"
     },
     "fred": {
       "ok": true,
-      "asOf": "2026-09-01",
-      "note": "621개 관측치"
+      "asOf": "2026-11-01",
+      "note": "622개 관측치"
     },
     "krx": {
       "ok": false,
       "asOf": null,
-      "note": "GetGeneralProductInfoService_V2: 응답 없음 / GetGeneralProductInfoService: 응답 없음"
+      "note": "GetGeneralProductInfoService_V2: 응답 없음 || GetGeneralProductInfoService: 응답 없음"
     }
   }
 }/*</DATA>*/);
