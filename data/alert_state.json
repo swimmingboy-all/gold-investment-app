@@ -1,6 +1,6 @@
 {
   "date": "2026-12-16",
-  "generatedAt": "2026-12-15T19:43:25+00:00",
+  "generatedAt": "2026-12-16T11:50:34+00:00",
   "score": -2,
   "signal": "HOLD",
   "signalLabel": "중립 (Hold)",
@@ -12,15 +12,15 @@
     "미국 10년물 TIPS 금리 (실질금리)",
     "달러 인덱스 3개월 변화율"
   ],
-  "gold": 3716.5,
-  "goldKRW_g": 158294,
+  "gold": 3657.63,
+  "goldKRW_g": 157662,
   "kimchi": null,
   "indicators": {
     "us10y_tips": {
       "name": "미국 10년물 TIPS 금리 (실질금리)",
       "score": -2,
       "status": "ok",
-      "value": 2.78,
+      "value": 2.77,
       "unit": "%",
       "decimals": 2
     },
@@ -28,7 +28,7 @@
       "name": "미국 10년물 국채 금리 (3개월 변화)",
       "score": 0,
       "status": "ok",
-      "value": 4.86,
+      "value": 4.84,
       "unit": "%",
       "decimals": 2
     },
@@ -36,7 +36,7 @@
       "name": "10년 기대인플레이션 (BEI)",
       "score": 0,
       "status": "ok",
-      "value": 2.0800000000000005,
+      "value": 2.07,
       "unit": "%",
       "decimals": 2
     },
@@ -52,7 +52,7 @@
       "name": "ICE 달러 인덱스 (DXY)",
       "score": -1,
       "status": "ok",
-      "value": 105.74,
+      "value": 106.332,
       "unit": "pt",
       "decimals": 2
     },
@@ -60,7 +60,7 @@
       "name": "달러 인덱스 3개월 변화율",
       "score": -2,
       "status": "ok",
-      "value": 5.413219021034776,
+      "value": 6.098583117142287,
       "unit": "%",
       "decimals": 1
     },
@@ -108,7 +108,7 @@
       "name": "장단기 금리차 10Y−2Y (6개월 변화)",
       "score": -1,
       "status": "ok",
-      "value": 0.14000000000000057,
+      "value": 0.16999999999999993,
       "unit": "%p",
       "decimals": 2
     },
@@ -116,7 +116,7 @@
       "name": "장단기 금리차 10Y−3M",
       "score": 0,
       "status": "ok",
-      "value": 0.47000000000000064,
+      "value": 0.4500000000000002,
       "unit": "%p",
       "decimals": 2
     },
@@ -140,7 +140,7 @@
       "name": "CBOE VIX (공포지수)",
       "score": 1,
       "status": "ok",
-      "value": 24.5,
+      "value": 24.58,
       "unit": "pt",
       "decimals": 1
     },
@@ -164,7 +164,7 @@
       "name": "금 ETF 보유량 (GLD+IAU, 3개월 변화)",
       "score": null,
       "status": "insufficient",
-      "value": 1465.6,
+      "value": 1489.2,
       "unit": "톤",
       "decimals": 0
     },
@@ -212,15 +212,15 @@
       "name": "금/은 비율",
       "score": -1,
       "status": "ok",
-      "value": 86.2273514137334,
+      "value": 87.05284312566496,
       "unit": "배",
       "decimals": 1
     },
     "gold_copper_ratio": {
       "name": "금/구리 비율 (3개월 변화)",
-      "score": 0,
+      "score": 1,
       "status": "ok",
-      "value": 700.6376594148537,
+      "value": 690.7879924953096,
       "unit": "배",
       "decimals": 0
     },
@@ -228,7 +228,7 @@
       "name": "금 / S&P500 비율",
       "score": 0,
       "status": "ok",
-      "value": 0.5378099482891661,
+      "value": 0.5381410588628224,
       "unit": "배",
       "decimals": 3
     },
@@ -236,7 +236,7 @@
       "name": "금 / 미국 M2 통화량",
       "score": 0,
       "status": "ok",
-      "value": 158.74864019581182,
+      "value": 156.45822001631765,
       "unit": "$ / M2 1조$",
       "decimals": 0
     }
