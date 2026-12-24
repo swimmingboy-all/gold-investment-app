@@ -3,14 +3,14 @@
     root.GOLD_LATEST = data;
     if (typeof module !== 'undefined' && module.exports) module.exports = data;
 })(typeof window !== 'undefined' ? window : globalThis, /*<DATA>*/{
-  "generatedAt": "2026-12-23T06:21:43+00:00",
-  "generatedAtKst": "2026-12-23 15:21:43 KST",
+  "generatedAt": "2026-12-24T06:31:08+00:00",
+  "generatedAtKst": "2026-12-24 15:31:08 KST",
   "spot": {
-    "gold": 3592.81,
-    "silver": 41.038,
-    "usdkrw": 1337.54,
-    "usdcny": 6.7124,
-    "asOf": "2026-12-23T06:21:43+00:00",
+    "gold": 3659.6,
+    "silver": 42.524,
+    "usdkrw": 1338.19,
+    "usdcny": 6.7114,
+    "asOf": "2026-12-24T06:31:08+00:00",
     "fallbacks": []
   },
   "ranges": {
@@ -27,45 +27,37 @@
       "low": 3425.2
     }
   },
-  "calendar": [
-    {
-      "id": "pce",
-      "name": "미국 개인소득·지출 (PCE 물가)",
-      "short": "PCE",
-      "date": "2026-12-23",
-      "impact": 3
-    }
-  ],
+  "calendar": [],
   "sources": {
     "yahoo": {
       "ok": true,
-      "asOf": "2026-12-23",
+      "asOf": "2026-12-24",
       "note": "7/7 종목"
     },
     "treasury": {
       "ok": true,
-      "asOf": "2026-12-22",
-      "note": "976개 관측치"
+      "asOf": "2026-12-23",
+      "note": "980개 관측치"
     },
     "cftc": {
       "ok": true,
-      "asOf": "2026-12-16",
+      "asOf": "2026-12-21",
       "note": "12주"
     },
     "spot": {
       "ok": true,
-      "asOf": "2026-12-23T06:21:43+00:00",
-      "note": "gold=3592.81, silver=41.038, usdkrw=1337.54"
+      "asOf": "2026-12-24T06:31:08+00:00",
+      "note": "gold=3659.6, silver=42.524, usdkrw=1338.19"
     },
     "etf": {
       "ok": true,
-      "asOf": "2026-12-23",
-      "note": "1,516톤"
+      "asOf": "2026-12-24",
+      "note": "1,488톤"
     },
     "fred": {
       "ok": true,
       "asOf": "2026-11-01",
-      "note": "624개 관측치"
+      "note": "625개 관측치"
     },
     "krx": {
       "ok": false,
