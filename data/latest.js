@@ -3,19 +3,19 @@
     root.GOLD_LATEST = data;
     if (typeof module !== 'undefined' && module.exports) module.exports = data;
 })(typeof window !== 'undefined' ? window : globalThis, /*<DATA>*/{
-  "generatedAt": "2026-12-26T06:22:42+00:00",
-  "generatedAtKst": "2026-12-26 15:22:42 KST",
+  "generatedAt": "2026-12-29T07:30:29+00:00",
+  "generatedAtKst": "2026-12-29 16:30:29 KST",
   "spot": {
-    "gold": 3636.99,
-    "silver": 42.622,
-    "usdkrw": 1335.39,
-    "usdcny": 6.6886,
-    "asOf": "2026-12-26T06:22:42+00:00",
+    "gold": 3619.14,
+    "silver": 42.614,
+    "usdkrw": 1338.6,
+    "usdcny": 6.6916,
+    "asOf": "2026-12-29T07:30:29+00:00",
     "fallbacks": []
   },
   "ranges": {
     "3m": {
-      "high": 4315.6,
+      "high": 4259.0,
       "low": 3425.2
     },
     "6m": {
@@ -31,13 +31,13 @@
   "sources": {
     "yahoo": {
       "ok": true,
-      "asOf": "2026-12-24",
+      "asOf": "2026-12-29",
       "note": "7/7 종목"
     },
     "treasury": {
       "ok": true,
-      "asOf": "2026-12-24",
-      "note": "984개 관측치"
+      "asOf": "2026-12-28",
+      "note": "988개 관측치"
     },
     "cftc": {
       "ok": true,
@@ -46,13 +46,13 @@
     },
     "spot": {
       "ok": true,
-      "asOf": "2026-12-26T06:22:42+00:00",
-      "note": "gold=3636.99, silver=42.622, usdkrw=1335.39"
+      "asOf": "2026-12-29T07:30:29+00:00",
+      "note": "gold=3619.14, silver=42.614, usdkrw=1338.6"
     },
     "etf": {
       "ok": true,
-      "asOf": "2026-12-26",
-      "note": "1,498톤"
+      "asOf": "2026-12-29",
+      "note": "1,505톤"
     },
     "fred": {
       "ok": true,
