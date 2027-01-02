@@ -1,6 +1,6 @@
 {
-  "date": "2027-01-01",
-  "generatedAt": "2027-01-01T07:24:15+00:00",
+  "date": "2027-01-02",
+  "generatedAt": "2027-01-02T06:53:36+00:00",
   "score": -9,
   "signal": "HOLD",
   "signalLabel": "중립 (Hold)",
@@ -13,7 +13,7 @@
     "ICE 달러 인덱스 (DXY)"
   ],
   "gold": 3577.63,
-  "goldKRW_g": 152943,
+  "goldKRW_g": 152956,
   "kimchi": null,
   "indicators": {
     "us10y_tips": {
